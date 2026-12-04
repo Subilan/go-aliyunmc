@@ -148,6 +148,21 @@ func cleanupFailedDeployInstance(tc *TaskContext, instanceId string) {
 	tc.println("[deploy] 未完成部署的实例已删除")
 }
 
+// deployTaskStepCount 是 deployTask 推进到的最大 step：开头推进 1 次 + 每个部署步骤结束后 1 次。
+func deployTaskStepCount() uint {
+	return uint(1 + len(deploySteps))
+}
+
+// deployTotalSteps 返回部署任务在启动流程中的总步数；followedByStartServer 为 true 时
+// 把随后 start_server 任务的步骤也计入，保证前端跨任务百分比连续。
+func deployTotalSteps(followedByStartServer bool) uint {
+	total := deployTaskStepCount()
+	if followedByStartServer {
+		total += startServerTaskSteps
+	}
+	return total
+}
+
 func deployTask(tc *TaskContext, args map[string]any) error {
 	// 由于这是一个分步任务，先将步骤推进到第一步，以便在日志中正确显示当前步骤信息
 	tc.nextStep()

@@ -160,6 +160,10 @@ func TestTaskRoutes_TriggerThenGetTask(t *testing.T) {
 	if payload.Data.ID == 0 {
 		t.Fatalf("expected non-zero task id, response=%s", triggerResp.Body.String())
 	}
+	// 总步数与任务字段平铺在同一层，前端在触发时取一次即可计算进度。
+	if !strings.Contains(triggerResp.Body.String(), `"total_steps":`) {
+		t.Fatalf("expected flattened total_steps in trigger response, body=%s", triggerResp.Body.String())
+	}
 	defer cleanupExecutor(payload.Data.ID)
 
 	getReq, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("/lab-v1/task/%d", payload.Data.ID), nil)

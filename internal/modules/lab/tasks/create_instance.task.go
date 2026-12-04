@@ -169,6 +169,20 @@ func createInstanceTask(tc *TaskContext, args map[string]any) error {
 	return createInstance(tc, params)
 }
 
+// createInstanceTotalSteps 返回 createInstance 推进到的最大 step：
+// 检查(1) + 交换机(1) + 默认交换机查询(默认时为1) + 创建(1)，
+// StartWhenCreated 时再 + 启动(1) + 网络验证(1)。
+func createInstanceTotalSteps(params CreateInstanceTaskArgs) uint {
+	total := uint(3)
+	if params.UseDefaultVSwitch {
+		total++
+	}
+	if params.StartWhenCreated {
+		total += 2
+	}
+	return total
+}
+
 // createInstance 按已绑定的参数创建实例并分配公网 IP。
 // 当 params.StartWhenCreated 为 true 时，还会启动实例并等待其 SSH 可用。
 func createInstance(tc *TaskContext, params CreateInstanceTaskArgs) error {

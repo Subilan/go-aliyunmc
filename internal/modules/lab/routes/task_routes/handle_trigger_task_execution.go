@@ -16,6 +16,13 @@ type TriggerTaskExecutionRequest struct {
 	Args map[string]any     `json:"args"`
 }
 
+// TriggerTaskExecutionResponse 是触发任务的响应：任务本身，外加该任务类型的静态总步数。
+// 总步数只取决于类型与参数，前端触发时取一次即可计算进度，不需要随输出逐条下发。
+type TriggerTaskExecutionResponse struct {
+	*labmodels.Task
+	TotalSteps uint `json:"total_steps"`
+}
+
 func HandleTriggerTaskExecution(body TriggerTaskExecutionRequest, c *gin.Context) (any, error) {
 	user, ok := context_util.GetUser(c)
 
@@ -35,5 +42,8 @@ func HandleTriggerTaskExecution(body TriggerTaskExecutionRequest, c *gin.Context
 		return nil, err
 	}
 
-	return task, nil
+	return TriggerTaskExecutionResponse{
+		Task:       task,
+		TotalSteps: tasks.TaskStepCount(body.Type, body.Args),
+	}, nil
 }

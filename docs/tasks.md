@@ -22,6 +22,14 @@ description: 任务定义的字段、Executor 的生命周期信号、互斥分�
 
 `F` 在独立 goroutine 中运行，返回 nil 表示成功，返回 error 或 panic 表示失败。`TaskContext` 负责输出、步骤上报与中断。
 
+## 步骤与进度预算
+
+`TaskContext` 的 `step` 是单调递增的步骤计数器：`println` 携带当时的值，`nextStep` 推进它。每个任务函数因此推进到的最大 step 是静态已知的，由 `TaskStepCount(taskType, args)` 汇总（见 `tasks/steps.go`）。
+
+预算与参数有关：`deploy` 在 `followedByStartServer=true` 时把随后 `start_server` 的 2 步计入自身（10 → 12），`oneclick_start_game` 把创建实例、部署、启动服务器三段合成为一个总数。各任务的预算函数与 `nextStep` 的调用次数必须一起维护，`steps_test.go` 守护这些值。
+
+`POST /task/trigger` 的响应在任务字段旁平铺一个 `total_steps`（`{ "ID": 1, ..., "total_steps": 12 }`）。它只取决于任务类型与参数，客户端取一次即可用 `step / total_steps` 展示进度，不需要随输出逐条下发；为 0 表示该任务不提供进度。
+
 ## 生命周期
 
 `Executor` 的生命周期由三个按序发生的信号描述。

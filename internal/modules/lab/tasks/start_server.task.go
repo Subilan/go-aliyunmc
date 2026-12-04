@@ -27,6 +27,8 @@ const (
 	maxMinecraftLogLines     = 200
 	serverInspectTimeout     = 5 * time.Second
 	serverDiagnosticsTimeout = 10 * time.Second
+	// startServerTaskSteps 是 startServerTask 的 nextStep 次数（启动检查 + 等待就绪）。
+	startServerTaskSteps = 2
 )
 
 type minecraftServerState struct {
