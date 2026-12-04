@@ -48,11 +48,12 @@ func createUser(username, password string, role perm_util.Role) (*models.User, e
 		return nil, h.HttpError(http.StatusBadRequest, "密码不能为空")
 	}
 
-	// 检查用户名是否已存在
+	// 检查用户名是否已存在。用 Unscoped 连软删除的行一起算，
+	// 注销后的用户名不允许被重新注册。
 	var existingUser models.User
-	err := store.DB.Where("username = ?", username).First(&existingUser).Error
+	err := store.DB.Unscoped().Where("username = ?", username).First(&existingUser).Error
 	if err == nil {
-		return nil, h.HttpError(http.StatusConflict, "用户名已存在")
+		return nil, h.HttpError(http.StatusConflict, "用户名已被使用")
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
@@ -77,7 +78,7 @@ func createUser(username, password string, role perm_util.Role) (*models.User, e
 
 	if err := store.DB.Create(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return nil, h.HttpError(http.StatusConflict, "用户名已存在")
+			return nil, h.HttpError(http.StatusConflict, "用户名已被使用")
 		}
 		return nil, err
 	}

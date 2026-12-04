@@ -3,10 +3,12 @@ package user_routes
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 func TestMain(m *testing.M) {
@@ -399,5 +402,72 @@ func TestHandleChangeUserRoleRequiresSuperuser(t *testing.T) {
 
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("expected status %d, got %d, body=%s", http.StatusForbidden, w.Code, w.Body.String())
+	}
+}
+
+// 注销后的用户名继续被占用：不能重新注册，登录与密码错误同样是 401。
+func TestUsernameCannotBeReusedAfterDelete(t *testing.T) {
+	handler := setupTestRouter()
+	suffix := time.Now().UnixNano()
+	username := fmt.Sprintf("u%08d", suffix%100_000_000)
+
+	register := func(password string) *httptest.ResponseRecorder {
+		t.Helper()
+		body, _ := json.Marshal(RegisterRequest{Username: username, Password: password})
+		req, _ := http.NewRequest("POST", "/lab-v1/user/register", bytes.NewBuffer(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+
+	login := func() *httptest.ResponseRecorder {
+		t.Helper()
+		body, _ := json.Marshal(LoginRequest{Username: username, Password: "password123"})
+		req, _ := http.NewRequest("POST", "/lab-v1/user/login", bytes.NewBuffer(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+
+	if w := register("password123"); w.Code != http.StatusOK {
+		t.Fatalf("expected register status %d, got %d, body=%s", http.StatusOK, w.Code, w.Body.String())
+	}
+	cookie := loginAndGetSessionCookie(t, handler, username, "password123")
+
+	delReq, _ := http.NewRequest("DELETE", "/lab-v1/user", nil)
+	delReq.AddCookie(cookie)
+	dw := httptest.NewRecorder()
+	handler.ServeHTTP(dw, delReq)
+	if dw.Code != http.StatusOK {
+		t.Fatalf("expected delete status %d, got %d, body=%s", http.StatusOK, dw.Code, dw.Body.String())
+	}
+
+	// 注销后的登录不再返回 404 record not found。
+	if w := login(); w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected login status %d, got %d, body=%s", http.StatusUnauthorized, w.Code, w.Body.String())
+	} else if !strings.Contains(w.Body.String(), "用户名或密码错误") {
+		t.Fatalf("expected unified credential error, got %s", w.Body.String())
+	}
+
+	// 同名重新注册被拒绝，且不区分是否为已注销账号。
+	if w := register("password456"); w.Code != http.StatusConflict {
+		t.Fatalf("expected re-register status %d, got %d, body=%s", http.StatusConflict, w.Code, w.Body.String())
+	} else if !strings.Contains(w.Body.String(), "用户名已被使用") {
+		t.Fatalf("expected reused-username error, got %s", w.Body.String())
+	}
+
+	// 数据库层面也必须拦住：绕过应用层预检查直接插入同名活跃用户。
+	dup := models.User{Username: username, PasswordHash: "x"}
+	if err := store.DB.Create(&dup).Error; !errors.Is(err, gorm.ErrDuplicatedKey) {
+		t.Fatalf("expected duplicate key error for active duplicate, got %v", err)
+	}
+
+	// 软删除的行同样占用用户名。
+	dupDeleted := models.User{Username: username, PasswordHash: "x"}
+	dupDeleted.DeletedAt = gorm.DeletedAt{Time: time.Now(), Valid: true}
+	if err := store.DB.Create(&dupDeleted).Error; !errors.Is(err, gorm.ErrDuplicatedKey) {
+		t.Fatalf("expected duplicate key error for soft-deleted duplicate, got %v", err)
 	}
 }
