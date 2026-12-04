@@ -27,6 +27,8 @@ func TestEmbeddedPolicyLoads(t *testing.T) {
 		{perm_util.RoleOperator, "/lab-v1/task/:id", "GET", true},
 		{perm_util.RoleBasic, "/lab-v1/task/42/output", "GET", true},
 		{perm_util.RoleBasic, "/lab-v1/task/42/interrupt", "POST", false},
+		{perm_util.RoleBasic, "/lab-v1/user/forum-account", "GET", true},
+		{perm_util.RoleBasic, "/lab-v1/user/forum-account", "PATCH", true},
 		{perm_util.RoleOperator, createCustomInstanceObj, "execute", true},
 		{perm_util.RoleBasic, createCustomInstanceObj, "execute", false},
 		{perm_util.RoleBasic, "/lab-v1/monitor/auto-archive-idle", "GET", true},

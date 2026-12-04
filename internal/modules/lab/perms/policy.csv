@@ -8,6 +8,8 @@ p, basic, /lab-v1/user/whitelist/bind, POST
 p, basic, /lab-v1/user/whitelist/unbind, POST
 p, basic, /lab-v1/user/preferences, GET
 p, basic, /lab-v1/user/preferences, PUT
+p, basic, /lab-v1/user/forum-account, GET
+p, basic, /lab-v1/user/forum-account, PATCH
 p, basic, /lab-v1/user/permissions, GET
 p, basic, /lab-v1/user/chat-token, GET
 p, operator, /lab-v1/user/s, GET

@@ -40,6 +40,8 @@ func Bind(router *gin.RouterGroup) {
 			authorized.POST("/whitelist/unbind", h.G(HandleUnbindWhitelist))
 			authorized.GET("/preferences", h.G(HandleGetPreferences))
 			authorized.PUT("/preferences", h.B(HandleSetPreferences))
+			authorized.GET("/forum-account", h.G(HandleGetForumAccount))
+			authorized.PATCH("/forum-account", h.B(HandleUpdateForumAccount))
 			authorized.GET("/permissions", h.G(HandleGetPermissions))
 			authorized.GET("/chat-token", mid.Whitelisted(), h.G(HandleGetChatToken))
 			authorized.GET("/s", h.Q(HandleListUsers))
