@@ -12,6 +12,7 @@ type Config struct {
 
 	UserRoutes UserRoutes `toml:"user_routes"`
 	Bot        Bot        `toml:"bot"`
+	Plugin     Plugin     `toml:"plugin"`
 	Tasks      Tasks      `toml:"tasks"`
 	Monitors   Monitors   `toml:"monitors"`
 	Samplers   Samplers   `toml:"samplers"`

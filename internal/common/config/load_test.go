@@ -177,6 +177,40 @@ idle_countdown_secs = 10
 	}
 }
 
+func TestPluginConfigValidation(t *testing.T) {
+	// 未启用时 token 可以留空。
+	if _, err := loadAll(t, validConfig+"\n[plugin]\n"); err != nil {
+		t.Fatalf("未启用插件时 token 留空不应报错: %v", err)
+	}
+
+	// 启用后必须提供 token。
+	if _, err := loadAll(t, validConfig+"\n[plugin]\nenabled = true\n"); err == nil ||
+		!strings.Contains(err.Error(), "Token") {
+		t.Fatalf("启用插件但缺少 token 应当报错，得到 %v", err)
+	}
+
+	// token 至少 32 个字符。
+	if _, err := loadAll(t, validConfig+`
+[plugin]
+enabled = true
+token = "short"
+`); err == nil || !strings.Contains(err.Error(), "Token") {
+		t.Fatalf("过短的 token 应当报错，得到 %v", err)
+	}
+
+	cfg, err := loadAll(t, validConfig+`
+[plugin]
+enabled = true
+token = "`+strings.Repeat("a", 32)+`"
+`)
+	if err != nil {
+		t.Fatalf("32 字符 token 应当通过: %v", err)
+	}
+	if !cfg.Plugin.Enabled {
+		t.Error("plugin.enabled 未生效")
+	}
+}
+
 func TestLoadRejectsMissingRequired(t *testing.T) {
 	_, err := loadAll(t, "")
 	if err == nil {

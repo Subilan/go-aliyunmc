@@ -11,5 +11,6 @@ func Entities() []any {
 		&BalanceSample{},
 		&UserPreference{},
 		&Changelog{},
+		&WhitelistEntry{},
 	}
 }

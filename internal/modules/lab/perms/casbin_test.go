@@ -35,6 +35,12 @@ func TestEmbeddedPolicyLoads(t *testing.T) {
 		{perm_util.RoleBasic, "/lab-v1/monitor/auto-archive-idle/pause", "POST", false},
 		{perm_util.RoleOperator, "/lab-v1/monitor/auto-archive-idle/pause", "POST", true},
 		{perm_util.RoleOperator, "/lab-v1/monitor/auto-archive-idle", "POST", true},
+		{perm_util.RoleOperator, "/lab-v1/whitelist", "GET", true},
+		{perm_util.RoleOperator, "/lab-v1/whitelist", "POST", true},
+		{perm_util.RoleOperator, "/lab-v1/whitelist/11111111-1111-1111-1111-111111111111", "DELETE", true},
+		{perm_util.RoleBasic, "/lab-v1/whitelist", "GET", false},
+		{perm_util.RoleBasic, "/lab-v1/whitelist", "POST", false},
+		{perm_util.RoleBasic, "/lab-v1/whitelist/11111111-1111-1111-1111-111111111111", "DELETE", false},
 	}
 
 	for _, c := range cases {

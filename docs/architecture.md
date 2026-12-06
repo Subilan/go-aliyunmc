@@ -14,11 +14,12 @@ internal/
     lab/           # lab 业务：路由、任务、监控、阿里云、lab RBAC 策略
     forum/         # 论坛业务：forum_* 表、权限节点、内容管线、上传与后台 API
     bot/           # 机器人接入：/bot-v1 的本机回环访问控制与路由
+    plugin/        # 游戏插件接入：/plugin-v1 的 Bearer Token 认证与白名单查询
     entities.go    # 合并各模块的 GORM 实体，供 DEV AutoMigrate 与 Atlas 使用
 ```
 
-依赖方向固定为 `modules/* → common`；`common` 不得 import 任何业务模块。`bot` 是接入适配层，
-后续业务 handler 可以 import `lab` / `forum` 的服务包；反向依赖（`lab` / `forum` import `bot`）不允许。
+依赖方向固定为 `modules/* → common`；`common` 不得 import 任何业务模块。`bot` 与 `plugin` 是接入适配层，
+后续业务 handler 可以 import `lab` / `forum` 的服务包；反向依赖（`lab` / `forum` import 这些接入层）不允许。
 后端主动调用机器人 HTTP 接口的客户端位于 `internal/common/botapi`，业务模块可直接使用。
 
 ## 共享与独立
@@ -36,6 +37,7 @@ internal/
 - lab：`/lab-v1/...`，由 `internal/modules/lab.Bind` 注册。
 - forum：`/forum-v1/...`，由 `internal/modules/forum.Bind` 注册。
 - bot：`/bot-v1/...`，由 `internal/modules/bot.Bind` 注册；仅接受本机回环地址的直连请求，未启用机器人时不注册。
+- plugin：`/plugin-v1/...`，由 `internal/modules/plugin.Bind` 注册；供游戏服务器插件读取白名单，使用 Bearer Token 认证，未启用插件接口时不注册。
 - 根路径 `GET /` 保留为进程级健康检查。
 
 不提供旧路径兼容；前端与后端需要同批上线。

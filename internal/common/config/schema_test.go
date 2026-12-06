@@ -30,6 +30,7 @@ func TestSectionPaths(t *testing.T) {
 		"[server]", "[ssh]",
 		"[user_routes]", "[user_routes.chat_token]",
 		"[bot]", "[bot.api]",
+		"[plugin]",
 		"[tasks]", "[tasks.deploy]", "[tasks.deploy.vars]",
 		"[tasks.backup]", "[tasks.backup.vars]",
 		"[tasks.archive]", "[tasks.archive.vars]",

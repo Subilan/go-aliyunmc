@@ -36,23 +36,11 @@ func AdvancementsDir() string {
 	return filepath.Join(CacheRoot(), "player_advancements")
 }
 
-// WhitelistPath 返回白名单文件路径。
-func WhitelistPath() string {
-	return filepath.Join(CacheRoot(), "whitelist.json")
-}
-
 var (
 	uuidCache     = cache.New[[]string](dataCacheTTL, 1)
-	nameCache     = cache.New[map[string]string](dataCacheTTL, 1)
 	statsCache    = cache.New[json.RawMessage](dataCacheTTL, 1024)
 	progressCache = cache.New[AdvancementProgress](dataCacheTTL, 1024)
 )
-
-// WhitelistEntry represents a single whitelist entry
-type WhitelistEntry struct {
-	UUID string `json:"uuid"`
-	Name string `json:"name"`
-}
 
 // CategoryProgress holds per-category advancement counts
 type CategoryProgress struct {
@@ -66,41 +54,6 @@ type AdvancementProgress struct {
 	Total      int                `json:"total"`
 	Completed  int                `json:"completed"`
 	Categories []CategoryProgress `json:"categories"`
-}
-
-// ReadWhitelist reads the whitelist JSON file
-func ReadWhitelist() ([]WhitelistEntry, error) {
-	data, err := os.ReadFile(WhitelistPath())
-	if err != nil {
-		return nil, err
-	}
-	var entries []WhitelistEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, err
-	}
-	return entries, nil
-}
-
-// LookupPlayerName finds the player name for a UUID from the whitelist.
-func LookupPlayerName(uuid string) string {
-	return BuildPlayerNameMap()[uuid]
-}
-
-// BuildPlayerNameMap returns a UUID→name map built from the whitelist.
-func BuildPlayerNameMap() map[string]string {
-	names, _ := nameCache.GetOrLoad("names", func() (map[string]string, error) {
-		entries, err := ReadWhitelist()
-		if err != nil {
-			return nil, err
-		}
-
-		m := make(map[string]string, len(entries))
-		for _, e := range entries {
-			m[e.UUID] = e.Name
-		}
-		return m, nil
-	})
-	return names
 }
 
 // ReadStats reads the raw Minecraft stats JSON for a player

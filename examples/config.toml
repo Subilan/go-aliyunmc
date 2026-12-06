@@ -91,6 +91,14 @@ rate_limit_per_minute = 120
 # 机器人 HTTP 接口端口；后端固定连接 127.0.0.1
 port = 8081
 
+[plugin]
+# 是否启用游戏插件接口；关闭时不注册 /plugin-v1 路由
+enabled = false
+# 插件访问接口使用的 Bearer Token，启用时至少 32 个字符；建议用 openssl rand -hex 32 生成
+# token = ''
+# 每分钟允许的请求数；0 表示不限制
+rate_limit_per_minute = 120
+
 [tasks]
 [tasks.deploy]
 # 部署脚本模板变量
@@ -150,6 +158,8 @@ poll_interval_sec = 5
 [monitors.player_presence]
 # 是否启用玩家进出服务器的群消息播报
 enabled = false
+# 合并播报窗口（秒）
+batch_sec = 10
 
 [monitors.file_sync]
 # 文件同步配置列表，每项形如 { remote_path = '...', local_path = '...', poll_interval_sec = 10 }

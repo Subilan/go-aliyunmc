@@ -5,6 +5,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/dao"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerdata"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 
 	"github.com/gin-gonic/gin"
 )
@@ -17,13 +18,13 @@ type PlayerListEntry struct {
 }
 
 func HandleGetPlayerList(c *gin.Context) (any, error) {
-	whitelist, err := playerdata.ReadWhitelist()
+	entries, err := whitelist.ActiveEntries()
 	if err != nil {
 		return nil, err
 	}
 
-	uuids := make([]string, len(whitelist))
-	for i, entry := range whitelist {
+	uuids := make([]string, len(entries))
+	for i, entry := range entries {
 		uuids[i] = entry.UUID
 	}
 
@@ -46,8 +47,8 @@ func HandleGetPlayerList(c *gin.Context) (any, error) {
 		}
 	}
 
-	result := make([]PlayerListEntry, 0, len(whitelist))
-	for _, entry := range whitelist {
+	result := make([]PlayerListEntry, 0, len(entries))
+	for _, entry := range entries {
 		result = append(result, PlayerListEntry{
 			UUID:                    entry.UUID,
 			Name:                    entry.Name,

@@ -3,6 +3,7 @@ package bot
 
 import (
 	"github.com/Subilan/go-aliyunmc/internal/common/config"
+	"github.com/Subilan/go-aliyunmc/internal/common/ratelimit"
 
 	"github.com/gin-gonic/gin"
 )
@@ -12,7 +13,7 @@ const Prefix = "/bot-v1"
 
 // botRuntime 是机器人模块的进程内运行状态。
 type botRuntime struct {
-	limiter *rateLimiter
+	limiter *ratelimit.Limiter
 }
 
 var globalRuntime *botRuntime
@@ -25,7 +26,7 @@ func MustInitialize() {
 	}
 
 	globalRuntime = &botRuntime{
-		limiter: newRateLimiter(cfg.RateLimitPerMinute),
+		limiter: ratelimit.New(cfg.RateLimitPerMinute),
 	}
 }
 

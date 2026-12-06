@@ -9,7 +9,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/context_util"
 	"github.com/Subilan/go-aliyunmc/internal/common/h"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/monitors"
-	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerdata"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -32,7 +32,7 @@ func HandleGetChatToken(c *gin.Context) (any, error) {
 		return nil, h.HttpError(http.StatusBadRequest, "服务器当前离线，请稍候再试")
 	}
 
-	gameName := playerdata.LookupPlayerName(*user.WhitelistUUID)
+	gameName := whitelist.LookupName(*user.WhitelistUUID)
 
 	if gameName == "" {
 		return nil, h.HttpError(http.StatusNotFound, "找不到玩家名称")

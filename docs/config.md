@@ -99,6 +99,18 @@ instance_type_exclusion = "^ecs\\.(e|s6|xn4|n4|mn4|e4|t|d).*$"
 
 出站调用的接入方式见 [机器人消息推送](bot-message-api.md)。
 
+## 插件参数
+
+`[plugin]` 控制游戏服务器插件读取白名单的接口，接入方式见 [游戏插件接口](plugin-api.md)。
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `false` | 为 false 时不注册 `/plugin-v1` |
+| `token` | 无 | Bearer Token；启用时必填且至少 32 个字符，建议用 `openssl rand -hex 32` 生成 |
+| `rate_limit_per_minute` | 120 | 按来源地址限制的每分钟请求数；0 表示不限制 |
+
+接口必须通过 HTTPS 访问，token 等同于密码，配置文件权限应为 `0600`。
+
 ## 论坛参数
 
 `[forum]` 控制论坛上传与正文限制：

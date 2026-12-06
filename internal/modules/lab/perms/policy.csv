@@ -59,4 +59,7 @@ p, operator, /lab-v1/instance/start, POST
 p, basic, /lab-v1/state/snapshot/spot-interruption, GET
 p, operator, /lab-v1/instance/spot-interruption, DELETE
 p, basic, /lab-v1/state/watch/spot-interruption, GET
+p, operator, /lab-v1/whitelist, GET
+p, operator, /lab-v1/whitelist, POST
+p, operator, /lab-v1/whitelist/:uuid, DELETE
 p, operator, create-custom-instance, execute

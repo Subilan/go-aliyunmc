@@ -12,6 +12,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/dao"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerdata"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 
 	"github.com/gin-gonic/gin"
 )
@@ -53,7 +54,7 @@ func HandleGetStats(c *gin.Context) (any, error) {
 		return nil, err
 	}
 
-	playerName := playerdata.LookupPlayerName(uuid)
+	playerName := whitelist.LookupName(uuid)
 	if playerName == "" {
 		return nil, h.HttpError(http.StatusNotFound, "未找到该玩家的统计数据")
 	}

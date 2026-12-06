@@ -16,6 +16,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/routes/state_routes"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/routes/task_routes"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/routes/user_routes"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/routes/whitelist_routes"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/tasks"
 
 	"github.com/gin-gonic/gin"
@@ -46,5 +47,6 @@ func Bind(engine *gin.Engine) {
 	sample_routes.Bind(router)
 	bss_routes.Bind(router)
 	changelog_routes.Bind(router)
+	whitelist_routes.Bind(router)
 	simple_routes.Bind(router)
 }

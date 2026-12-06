@@ -13,6 +13,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerdata"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 )
 
 type MetricType string
@@ -89,7 +90,10 @@ func computeLeaderboard(metric string) ([]Entry, error) {
 		return nil, err
 	}
 
-	nameMap := playerdata.BuildPlayerNameMap()
+	nameMap, err := whitelist.NameMap()
+	if err != nil {
+		return nil, fmt.Errorf("读取白名单失败: %w", err)
+	}
 
 	var entries []Entry
 	for _, uuid := range uuids {
@@ -153,7 +157,10 @@ func computeLoginLeaderboard(metric string) ([]Entry, error) {
 		return nil, err
 	}
 
-	nameMap := playerdata.BuildPlayerNameMap()
+	nameMap, err := whitelist.NameMap()
+	if err != nil {
+		return nil, fmt.Errorf("读取白名单失败: %w", err)
+	}
 
 	// Collect eligible player names for batch query
 	var playerNames []string
@@ -329,7 +336,7 @@ func computeBlocksMined(uuid string) (float64, bool) {
 }
 
 func computeLoginDays(uuid string) (float64, bool) {
-	name := playerdata.LookupPlayerName(uuid)
+	name := whitelist.LookupName(uuid)
 	if name == "" {
 		return 0, false
 	}
@@ -338,7 +345,7 @@ func computeLoginDays(uuid string) (float64, bool) {
 }
 
 func computeJoinStreak(uuid string) (float64, bool) {
-	name := playerdata.LookupPlayerName(uuid)
+	name := whitelist.LookupName(uuid)
 	if name == "" {
 		return 0, false
 	}
@@ -402,7 +409,10 @@ func computeRawLeaderboard(statKey string) ([]Entry, error) {
 		return nil, err
 	}
 
-	nameMap := playerdata.BuildPlayerNameMap()
+	nameMap, err := whitelist.NameMap()
+	if err != nil {
+		return nil, fmt.Errorf("读取白名单失败: %w", err)
+	}
 
 	var entries []Entry
 	for _, uuid := range uuids {

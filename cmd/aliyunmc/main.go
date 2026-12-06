@@ -29,6 +29,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/policygen"
 	labsession "github.com/Subilan/go-aliyunmc/internal/modules/lab/session"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/tasks"
+	"github.com/Subilan/go-aliyunmc/internal/modules/plugin"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -85,6 +86,7 @@ func runServer() {
 	lab.MustInitialize()
 	forum.MustInitialize()
 	bot.MustInitialize()
+	plugin.MustInitialize()
 
 	if env.DEV {
 		if _, err := store.EnsureDevUser(); err != nil {
@@ -113,6 +115,9 @@ func runServer() {
 
 	// 注册 bot 模块路由（/bot-v1，仅限本机回环访问）；未启用时不注册。
 	bot.Bind(engine)
+
+	// 注册 plugin 模块路由（/plugin-v1，Bearer Token 认证）；未启用时不注册。
+	plugin.Bind(engine)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

@@ -7,7 +7,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/context_util"
 	"github.com/Subilan/go-aliyunmc/internal/common/h"
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
-	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerdata"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -17,22 +17,14 @@ type bindWhitelistRequest struct {
 	Name string `json:"name" binding:"required"`
 }
 
-// HandleBindWhitelist 将当前用户与一个白名单项目绑定，按 Mojang 游戏名查找对应 UUID 并存储
+// HandleBindWhitelist 按游戏名在白名单表中查找启用条目并绑定到当前用户。
 func HandleBindWhitelist(req bindWhitelistRequest, c *gin.Context) (any, error) {
-	entries, err := playerdata.ReadWhitelist()
+	entry, err := whitelist.FindActiveByName(req.Name)
 	if err != nil {
-		return nil, h.HttpError(http.StatusInternalServerError, "读取白名单失败")
-	}
-
-	var matched *playerdata.WhitelistEntry
-	for i := range entries {
-		if entries[i].Name == req.Name {
-			matched = &entries[i]
-			break
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, h.HttpError(http.StatusNotFound, "该玩家不在白名单中")
 		}
-	}
-	if matched == nil {
-		return nil, h.HttpError(http.StatusNotFound, "玩家不存在")
+		return nil, err
 	}
 
 	user, exists := context_util.GetUser(c)
@@ -40,7 +32,7 @@ func HandleBindWhitelist(req bindWhitelistRequest, c *gin.Context) (any, error) 
 		return nil, h.HttpError(http.StatusUnauthorized, "未登录")
 	}
 
-	user.WhitelistUUID = &matched.UUID
+	user.WhitelistUUID = &entry.UUID
 
 	if err := store.DB.Save(user).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {

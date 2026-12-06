@@ -8,6 +8,7 @@ import (
 
 	"github.com/Subilan/go-aliyunmc/internal/common/config"
 	"github.com/Subilan/go-aliyunmc/internal/common/h"
+	"github.com/Subilan/go-aliyunmc/internal/common/ratelimit"
 
 	"github.com/gin-gonic/gin"
 )
@@ -20,7 +21,7 @@ func newTestRouter(t *testing.T, mutate func(*config.Bot)) *gin.Engine {
 		mutate(&cfg)
 	}
 
-	rt := &botRuntime{limiter: newRateLimiter(cfg.RateLimitPerMinute)}
+	rt := &botRuntime{limiter: ratelimit.New(cfg.RateLimitPerMinute)}
 	t.Cleanup(rt.limiter.Stop)
 
 	gin.SetMode(gin.TestMode)

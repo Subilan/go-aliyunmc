@@ -45,6 +45,9 @@ type UserPermissions struct {
 	CanViewPlayerHistory  bool `json:"can_view_player_history"`
 	CanViewBalanceHistory bool `json:"can_view_balance_history"`
 
+	// 白名单
+	CanManageWhitelist bool `json:"can_manage_whitelist"`
+
 	// 其他
 	CanViewAutoArchiveIdle   bool `json:"can_view_auto_archive_idle"`
 	CanManageServerCountdown bool `json:"can_manage_server_countdown"`
@@ -92,6 +95,9 @@ func HandleGetPermissions(c *gin.Context) (any, error) {
 		// 采样数据
 		CanViewPlayerHistory:  checkEnforce(role, "/lab-v1/samples/player-list-history", "GET"),
 		CanViewBalanceHistory: checkEnforce(role, "/lab-v1/samples/account-balance-history", "GET"),
+
+		// 白名单
+		CanManageWhitelist: checkEnforce(role, "/lab-v1/whitelist", "POST"),
 
 		// 其他
 		CanViewAutoArchiveIdle:   checkEnforce(role, "/lab-v1/monitor/auto-archive-idle", "GET"),
