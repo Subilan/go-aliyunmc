@@ -13,5 +13,8 @@ func Entities() []any {
 		&Changelog{},
 		&WhitelistEntry{},
 		&PlayerEvent{},
+		&Survey{},
+		&SurveyVersion{},
+		&SurveySubmission{},
 	}
 }

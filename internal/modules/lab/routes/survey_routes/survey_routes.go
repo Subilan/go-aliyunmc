@@ -1,0 +1,230 @@
+package survey_routes
+
+import (
+	"net/http"
+
+	"github.com/Subilan/go-aliyunmc/internal/common/context_util"
+	"github.com/Subilan/go-aliyunmc/internal/common/h"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/mid"
+	labmodels "github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/survey"
+
+	"github.com/gin-gonic/gin"
+)
+
+// Bind 注册问卷路由。管理组要求 operator 权限；填写组只要求可选登录，
+// 站内问卷的登录要求由 service 按 visibility 判断。
+func Bind(router *gin.RouterGroup) {
+	admin := router.Group("")
+	admin.Use(mid.Auth())
+	admin.Use(mid.Perm())
+	{
+		admin.GET("/survey", h.Q(HandleList))
+		admin.POST("/survey", h.B(HandleCreate))
+		admin.GET("/survey/:id", h.Q(HandleDetail))
+		admin.PATCH("/survey/:id", h.B(HandleUpdate))
+		admin.DELETE("/survey/:id", h.G(HandleDelete))
+		admin.GET("/survey/:id/submissions", h.Q(HandleSubmissions))
+	}
+
+	fill := router.Group("")
+	fill.Use(mid.OptionalAuth())
+	{
+		fill.GET("/survey/fill/:token", h.G(HandleFill))
+		fill.POST("/survey/fill/:token/submissions", h.B(HandleSubmit))
+	}
+}
+
+type listQuery struct {
+	Keyword string `form:"keyword"`
+	Enabled *bool  `form:"enabled"`
+	Limit   int    `form:"limit"`
+	Offset  int    `form:"offset"`
+}
+
+type listResult struct {
+	Items []survey.Listed `json:"items"`
+	Total int64           `json:"total"`
+}
+
+type submissionListResult struct {
+	Items []survey.SubmissionView `json:"items"`
+	Total int64                   `json:"total"`
+}
+
+// HandleList 返回问卷分页列表。
+func HandleList(q listQuery, c *gin.Context) (any, error) {
+	items, total, err := survey.List(survey.ListQuery{
+		Keyword: q.Keyword,
+		Enabled: q.Enabled,
+		Limit:   q.Limit,
+		Offset:  q.Offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return listResult{Items: items, Total: total}, nil
+}
+
+type createRequest struct {
+	Title          string                     `json:"title"`
+	Description    string                     `json:"description"`
+	Visibility     string                     `json:"visibility"`
+	MaxSubmissions *int                       `json:"max_submissions"`
+	Enabled        *bool                      `json:"enabled"`
+	Questions      []labmodels.SurveyQuestion `json:"questions"`
+}
+
+// HandleCreate 创建问卷，返回第 1 版详情。
+func HandleCreate(req createRequest, c *gin.Context) (any, error) {
+	user, ok := context_util.GetUser(c)
+	if !ok {
+		return nil, h.HttpError(http.StatusUnauthorized, "未登录")
+	}
+
+	detail, err := survey.Create(survey.CreateInput{
+		Title:          req.Title,
+		Description:    req.Description,
+		Visibility:     req.Visibility,
+		MaxSubmissions: req.MaxSubmissions,
+		Enabled:        req.Enabled,
+		Questions:      req.Questions,
+		CreatedBy:      user.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return detail, nil
+}
+
+type detailQuery struct {
+	Version int `form:"version"`
+}
+
+// HandleDetail 返回问卷详情；version=0 或缺省时返回当前版本快照。
+func HandleDetail(q detailQuery, c *gin.Context) (any, error) {
+	id, err := paramID(c)
+	if err != nil {
+		return nil, err
+	}
+
+	detail, err := survey.Get(id, q.Version)
+	if err != nil {
+		return nil, err
+	}
+	return detail, nil
+}
+
+type updateRequest struct {
+	Title          *string                     `json:"title"`
+	Description    *string                     `json:"description"`
+	Visibility     *string                     `json:"visibility"`
+	MaxSubmissions *int                        `json:"max_submissions"`
+	Enabled        *bool                       `json:"enabled"`
+	Questions      *[]labmodels.SurveyQuestion `json:"questions"`
+}
+
+// HandleUpdate 更新问卷。内容字段变更会产生新版本。
+func HandleUpdate(req updateRequest, c *gin.Context) (any, error) {
+	id, err := paramID(c)
+	if err != nil {
+		return nil, err
+	}
+
+	detail, err := survey.Update(id, survey.UpdateInput{
+		Title:          req.Title,
+		Description:    req.Description,
+		Visibility:     req.Visibility,
+		MaxSubmissions: req.MaxSubmissions,
+		Enabled:        req.Enabled,
+		Questions:      req.Questions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return detail, nil
+}
+
+// HandleDelete 软删除问卷。
+func HandleDelete(c *gin.Context) (any, error) {
+	id, err := paramID(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := survey.Delete(id); err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+type submissionsQuery struct {
+	Version int `form:"version"`
+	Limit   int `form:"limit"`
+	Offset  int `form:"offset"`
+}
+
+// HandleSubmissions 返回某份问卷的提交分页列表。
+func HandleSubmissions(q submissionsQuery, c *gin.Context) (any, error) {
+	id, err := paramID(c)
+	if err != nil {
+		return nil, err
+	}
+
+	items, total, err := survey.ListSubmissions(survey.SubmissionsQuery{
+		SurveyID: id,
+		Version:  q.Version,
+		Limit:    q.Limit,
+		Offset:   q.Offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return submissionListResult{Items: items, Total: total}, nil
+}
+
+// HandleFill 按 token 返回当前版本题目与剩余提交次数。
+func HandleFill(c *gin.Context) (any, error) {
+	user, ok := context_util.GetUser(c)
+	if !ok {
+		user = nil
+	}
+	view, err := survey.GetFill(c.Param("token"), user, c.ClientIP())
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+type submitRequest struct {
+	Version int                      `json:"version"`
+	Answers []labmodels.SurveyAnswer `json:"answers"`
+}
+
+// HandleSubmit 提交答案。游客以 nil 用户身份提交，按 IP 计次。
+func HandleSubmit(req submitRequest, c *gin.Context) (any, error) {
+	user, ok := context_util.GetUser(c)
+	if !ok {
+		user = nil
+	}
+
+	result, err := survey.Submit(survey.SubmitInput{
+		Token:   c.Param("token"),
+		Version: req.Version,
+		Answers: req.Answers,
+		User:    user,
+		IP:      c.ClientIP(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// paramID 解析路径中的问卷 ID。
+func paramID(c *gin.Context) (uint, error) {
+	id, ok := context_util.ParamUint(c, "id")
+	if !ok {
+		return 0, h.HttpError(http.StatusNotFound, "无效的 id")
+	}
+	return id, nil
+}

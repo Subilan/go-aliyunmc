@@ -1,0 +1,161 @@
+package labmodels
+
+import (
+	"encoding/json"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// Survey 是问卷的当前状态。标题、简介、版本号是当前版本的缓存，
+// 真正的题目快照存在 SurveyVersion 里：每次内容变更产生一个新版本，
+// 提交只绑定到当时的版本，历史答案不会因后续编辑失去题目结构。
+type Survey struct {
+	ID             uint             `gorm:"primaryKey" json:"id"`
+	CreatedAt      time.Time        `gorm:"not null" json:"created_at"`
+	UpdatedAt      time.Time        `gorm:"not null" json:"updated_at"`
+	DeletedAt      gorm.DeletedAt   `gorm:"index" json:"-"`
+	Title          string           `gorm:"size:200;not null" json:"title"`
+	Description    string           `gorm:"type:text;not null" json:"description"`
+	Version        int              `gorm:"not null;default:1" json:"version"`
+	Visibility     SurveyVisibility `gorm:"size:16;not null;default:'site'" json:"visibility"`
+	MaxSubmissions int              `gorm:"not null;default:1" json:"max_submissions"`
+	Enabled        bool             `gorm:"not null;default:true;index:idx_surveys_enabled" json:"enabled"`
+	PublicToken    string           `gorm:"size:32;not null;uniqueIndex:idx_surveys_public_token" json:"public_token"`
+	CreatedBy      uint             `gorm:"not null" json:"created_by"`
+}
+
+// SurveyVersion 是问卷某一版本的不可变快照。Questions 是 JSON 数组，
+// 结构变化只需改 JSON 类型，不需要改表。
+type SurveyVersion struct {
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	SurveyID    uint      `gorm:"not null;uniqueIndex:idx_survey_versions_survey_version,priority:1" json:"survey_id"`
+	Version     int       `gorm:"not null;uniqueIndex:idx_survey_versions_survey_version,priority:2" json:"version"`
+	Title       string    `gorm:"size:200;not null" json:"title"`
+	Description string    `gorm:"type:text;not null" json:"description"`
+	Questions   string    `gorm:"type:longtext;not null" json:"-"`
+	CreatedBy   uint      `gorm:"not null" json:"created_by"`
+	CreatedAt   time.Time `gorm:"not null" json:"created_at"`
+}
+
+// SurveySubmission 是一次提交。UserID 为 nil 表示公开访客，此时按 IP 识别身份；
+// 登录用户的提交无论来自哪个 IP 都按 UserID 计数，两种身份互不合并。
+type SurveySubmission struct {
+	ID        uint      `gorm:"primaryKey" json:"id"`
+	SurveyID  uint      `gorm:"not null;index:idx_survey_submissions_survey_user,priority:1;index:idx_survey_submissions_survey_ip,priority:1" json:"survey_id"`
+	VersionID uint      `gorm:"not null;index:idx_survey_submissions_version_id" json:"version_id"`
+	UserID    *uint     `gorm:"index:idx_survey_submissions_survey_user,priority:2" json:"user_id"`
+	IP        string    `gorm:"size:45;not null;default:'';index:idx_survey_submissions_survey_ip,priority:2" json:"ip"`
+	Answers   string    `gorm:"type:longtext;not null" json:"-"`
+	CreatedAt time.Time `gorm:"not null" json:"created_at"`
+}
+
+// SurveyVisibility 决定谁能填写问卷。
+type SurveyVisibility string
+
+const (
+	// SurveyVisibilitySite 要求填写者登录站内账号。
+	SurveyVisibilitySite SurveyVisibility = "site"
+	// SurveyVisibilityPublic 允许匿名访客填写，按 IP 识别身份。
+	SurveyVisibilityPublic SurveyVisibility = "public"
+)
+
+// IsValid 判断可见性取值是否受支持。
+func (v SurveyVisibility) IsValid() bool {
+	return v == SurveyVisibilitySite || v == SurveyVisibilityPublic
+}
+
+// SurveyQuestionType 是题目类型。
+type SurveyQuestionType string
+
+const (
+	SurveyQuestionTypeSingle   SurveyQuestionType = "single"
+	SurveyQuestionTypeMultiple SurveyQuestionType = "multiple"
+	SurveyQuestionTypeText     SurveyQuestionType = "text"
+)
+
+// IsValid 判断题目类型是否受支持。
+func (t SurveyQuestionType) IsValid() bool {
+	switch t {
+	case SurveyQuestionTypeSingle, SurveyQuestionTypeMultiple, SurveyQuestionTypeText:
+		return true
+	default:
+		return false
+	}
+}
+
+// SurveyOption 是一个选项。Other 表示选中后必须补充文本（“其它”）；
+// Exclusive 表示与其他选项互斥（例如“以上都不是”）。
+type SurveyOption struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Other     bool   `json:"other"`
+	Exclusive bool   `json:"exclusive"`
+}
+
+// SurveyQuestion 是一道题。text 题不使用 Options。
+type SurveyQuestion struct {
+	ID       string             `json:"id"`
+	Type     SurveyQuestionType `json:"type"`
+	Title    string             `json:"title"`
+	Required bool               `json:"required"`
+	Options  []SurveyOption     `json:"options,omitempty"`
+}
+
+// SurveyAnswer 是对一道题的回答。文本题只用 Text；选择题只用 OptionIDs，
+// 选中其它项时 Text 存补充内容。
+type SurveyAnswer struct {
+	QuestionID string   `json:"question_id"`
+	OptionIDs  []string `json:"option_ids,omitempty"`
+	Text       string   `json:"text,omitempty"`
+}
+
+// ParseQuestions 从 JSON 字符串解析题目列表。
+func (v *SurveyVersion) ParseQuestions() ([]SurveyQuestion, error) {
+	var questions []SurveyQuestion
+	if v.Questions == "" {
+		return []SurveyQuestion{}, nil
+	}
+	if err := json.Unmarshal([]byte(v.Questions), &questions); err != nil {
+		return nil, err
+	}
+	if questions == nil {
+		return []SurveyQuestion{}, nil
+	}
+	return questions, nil
+}
+
+// SetQuestions 把题目列表序列化为 JSON 存入 Questions。
+func (v *SurveyVersion) SetQuestions(questions []SurveyQuestion) error {
+	b, err := json.Marshal(questions)
+	if err != nil {
+		return err
+	}
+	v.Questions = string(b)
+	return nil
+}
+
+// ParseAnswers 从 JSON 字符串解析答案列表。
+func (s *SurveySubmission) ParseAnswers() ([]SurveyAnswer, error) {
+	var answers []SurveyAnswer
+	if s.Answers == "" {
+		return []SurveyAnswer{}, nil
+	}
+	if err := json.Unmarshal([]byte(s.Answers), &answers); err != nil {
+		return nil, err
+	}
+	if answers == nil {
+		return []SurveyAnswer{}, nil
+	}
+	return answers, nil
+}
+
+// SetAnswers 把答案列表序列化为 JSON 存入 Answers。
+func (s *SurveySubmission) SetAnswers(answers []SurveyAnswer) error {
+	b, err := json.Marshal(answers)
+	if err != nil {
+		return err
+	}
+	s.Answers = string(b)
+	return nil
+}

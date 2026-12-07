@@ -45,6 +45,11 @@ func TestEmbeddedPolicyLoads(t *testing.T) {
 		{perm_util.RoleBasic, "/lab-v1/samples/player-count-realtime-history", "GET", true},
 		{perm_util.RoleBasic, "/lab-v1/samples/player-count-history", "GET", true},
 		{perm_util.RoleBasic, "/lab-v1/samples/player-list-history", "GET", false},
+		{perm_util.RoleOperator, "/lab-v1/survey", "POST", true},
+		{perm_util.RoleOperator, "/lab-v1/survey/1", "PATCH", true},
+		{perm_util.RoleOperator, "/lab-v1/survey/1/submissions", "GET", true},
+		{perm_util.RoleBasic, "/lab-v1/survey", "POST", false},
+		{perm_util.RoleBasic, "/lab-v1/survey/1", "PATCH", false},
 	}
 
 	for _, c := range cases {

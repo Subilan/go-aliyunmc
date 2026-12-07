@@ -64,3 +64,9 @@ p, operator, /lab-v1/whitelist, GET
 p, operator, /lab-v1/whitelist, POST
 p, operator, /lab-v1/whitelist/:uuid, DELETE
 p, operator, create-custom-instance, execute
+p, operator, /lab-v1/survey, GET
+p, operator, /lab-v1/survey, POST
+p, operator, /lab-v1/survey/:id, GET
+p, operator, /lab-v1/survey/:id, PATCH
+p, operator, /lab-v1/survey/:id, DELETE
+p, operator, /lab-v1/survey/:id/submissions, GET
