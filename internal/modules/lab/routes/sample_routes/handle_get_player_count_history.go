@@ -24,23 +24,22 @@ const (
 // HandleGetPlayerCountHistory 把 [from, to] 按 step 拆成时间网格，逐点返回由
 // player_events 推断的真实在线人数。
 func HandleGetPlayerCountHistory(c *gin.Context) (any, error) {
-	now := time.Now()
-	from := now.Add(-countHistoryDefaultWindow)
-	to := now
-
-	if fromStr := c.Query("from"); fromStr != "" {
-		t, err := time.Parse(time.RFC3339, fromStr)
-		if err != nil {
-			return nil, h.HttpError(400, "from 参数格式无效，请使用 RFC3339")
-		}
-		from = t
-	}
+	to := time.Now()
 	if toStr := c.Query("to"); toStr != "" {
 		t, err := time.Parse(time.RFC3339, toStr)
 		if err != nil {
 			return nil, h.HttpError(400, "to 参数格式无效，请使用 RFC3339")
 		}
 		to = t
+	}
+
+	from := to.Add(-countHistoryDefaultWindow)
+	if fromStr := c.Query("from"); fromStr != "" {
+		t, err := time.Parse(time.RFC3339, fromStr)
+		if err != nil {
+			return nil, h.HttpError(400, "from 参数格式无效，请使用 RFC3339")
+		}
+		from = t
 	}
 
 	stepSec := countHistoryMinStep

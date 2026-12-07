@@ -147,6 +147,26 @@ func TestRecordIsIdempotent(t *testing.T) {
 	}
 }
 
+// 重试旧批次不得把白名单名称回滚为更旧的值。
+func TestRecordRetriedBatchDoesNotRevertName(t *testing.T) {
+	resetTables(t)
+	seedWhitelist(t, uuidA, "OldName")
+
+	older := []Event{{UUID: uuidA, Name: "Older", Type: EventTypeLogin, OccurredAt: at(10)}}
+	newer := []Event{{UUID: uuidA, Name: "Newer", Type: EventTypeLogout, OccurredAt: at(20)}}
+
+	mustRecord(t, older)
+	mustRecord(t, newer)
+	mustRecord(t, older)
+
+	if got := whitelistName(t, uuidA); got != "Newer" {
+		t.Fatalf("重试旧批次后白名单名称 = %q，期望 Newer", got)
+	}
+	if got := countEvents(t); got != 2 {
+		t.Fatalf("事件行数 = %d，期望 2", got)
+	}
+}
+
 // 订阅者只收到新落库的事件；插件重试同一批不再播报。
 func TestSubscribeReceivesFreshEventsOnly(t *testing.T) {
 	resetTables(t)

@@ -270,3 +270,35 @@ func TestListFiltersAndBinding(t *testing.T) {
 		t.Fatalf("UUID 精确匹配失败: total=%d items=%+v", total, items)
 	}
 }
+
+// name 列是不区分大小写的排序规则：仅大小写变化的改名也必须落库并计入刷新数。
+func TestRenameIgnoresCaseInsensitiveCollation(t *testing.T) {
+	resetTables(t)
+	mustAdd(t, "Alice", uuidA)
+
+	if err := UpdateName(context.Background(), uuidA, "ALICE"); err != nil {
+		t.Fatalf("改名失败: %v", err)
+	}
+
+	var name string
+	if err := store.DB.Model(&labmodels.WhitelistEntry{}).
+		Where("uuid = ?", uuidA).
+		Pluck("name", &name).Error; err != nil {
+		t.Fatalf("读取名称失败: %v", err)
+	}
+	if name != "ALICE" {
+		t.Fatalf("名称 = %q，期望 ALICE", name)
+	}
+
+	updated, err := RefreshNames(
+		context.Background(),
+		func(context.Context, string) (string, error) { return "Alice", nil },
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("刷新失败: %v", err)
+	}
+	if updated != 1 {
+		t.Fatalf("刷新更新行数 = %d，期望 1", updated)
+	}
+}

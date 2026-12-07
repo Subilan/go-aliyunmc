@@ -123,7 +123,7 @@ instance_type_exclusion = "^ecs\\.(e|s6|xn4|n4|mn4|e4|t|d).*$"
 | `interval_hours` | `6` | 全量刷新间隔（小时），最小 `1` |
 
 启动后立即刷新一次，之后按间隔重复。刷新覆盖全部白名单行（含 `active = false` 的行），
-只更新名称有变化的行；Mojang 查不到的 UUID 跳过并记录 warning，单个失败不会中断整轮刷新。
+只更新名称有变化的行；Mojang 查不到的 UUID 直接跳过，其余失败记录 warning，单个失败不会中断整轮刷新。
 
 ## 论坛参数
 

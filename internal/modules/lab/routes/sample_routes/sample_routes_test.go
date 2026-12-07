@@ -125,3 +125,20 @@ func TestHandleGetPlayerCountRealtimeHistory(t *testing.T) {
 		t.Fatalf("监控未初始化时应返回空数组，得到 %#v", envelope.Data)
 	}
 }
+
+// 只给 to 时按 [to-3h, to] 查询，而不是把 from 当成 now-3h 后 400。
+func TestHandleGetPlayerCountHistoryToOnly(t *testing.T) {
+	to := time.Now().UTC().Truncate(time.Second).Add(-5 * time.Hour)
+
+	status, envelope := callHandler[[]playerevents.CountPoint](t, HandleGetPlayerCountHistory,
+		"to="+to.Format(time.RFC3339)+"&step=300")
+	if status != http.StatusOK {
+		t.Fatalf("状态码 = %d，期望 200（details=%s）", status, envelope.Details)
+	}
+	if len(envelope.Data) != 37 {
+		t.Fatalf("点数 = %d，期望 37", len(envelope.Data))
+	}
+	if !envelope.Data[len(envelope.Data)-1].Time.Equal(to) {
+		t.Fatalf("末点时间 = %v，期望 %v", envelope.Data[len(envelope.Data)-1].Time, to)
+	}
+}

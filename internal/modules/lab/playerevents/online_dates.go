@@ -19,7 +19,8 @@ type playerEventRow struct {
 // OnlineDates 返回玩家在线过的日期（本地时区、升序去重）。
 //
 // 会话配对规则：login 开启会话，logout 关闭会话并把 [login 日期, logout 日期]
-// 全部计入；没有 logout 的会话只计入 login 当天；没有 login 的 logout 计入 logout 当天。
+// 全部计入；没有 logout 的会话按「允许跨一天」收尾（跨两天以上兜底到 login 次日末尾）；
+// 没有 login 的 logout 计入 logout 当天。
 func OnlineDates(uuid string) []time.Time {
 	normalized, ok := whitelist.NormalizeUUID(uuid)
 	if !ok {
@@ -129,6 +130,11 @@ func ComputeJoinStreak(dates []time.Time) int {
 }
 
 func datesFromEvents(events []playerEventRow) []time.Time {
+	return datesFromEventsAt(events, time.Now())
+}
+
+// datesFromEventsAt 与 datesFromEvents 相同，但用调用方给定的 now 判断未闭合会话的收尾。
+func datesFromEventsAt(events []playerEventRow, now time.Time) []time.Time {
 	seen := make(map[string]time.Time)
 	addDay := func(at time.Time) {
 		day := dateOf(at)
@@ -163,7 +169,13 @@ func datesFromEvents(events []playerEventRow) []time.Time {
 		}
 	}
 	if openLogin != nil {
-		addDay(*openLogin)
+		// 未闭合会话：插件漏发 logout。允许跨一天；跨两天以上说明上报异常，
+		// 兜底到 login 次日的末尾，避免一个挂起的 login 永久拉长在线天数。
+		end := now
+		if limit := dateOf(*openLogin).AddDate(0, 0, 2).Add(-time.Nanosecond); end.After(limit) {
+			end = limit
+		}
+		addRange(*openLogin, end)
 	}
 
 	dates := make([]time.Time, 0, len(seen))

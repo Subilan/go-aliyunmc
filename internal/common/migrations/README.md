@@ -23,6 +23,8 @@ internal/common/migrations/
     atlas.sum       # Atlas 校验和，不参与运行时嵌入
   data/
     <version>_<name>.addendum.sql   # 一次性数据迁移，与同名 schema 迁移关联
+  manual/
+    <name>_import_<date>.sql        # 发布窗口内手工执行的导入 SQL，不嵌入、不自动执行
   embed.go          # //go:embed mysql/*.sql data/*.sql，供运行时使用
 ```
 
@@ -35,6 +37,7 @@ internal/common/migrations/
 | `..._task_error_longtext` | 任务错误信息改为 longtext |
 | `..._add_login_records` | 登录记录表（最近登录时间由此派生） |
 | `..._add_player_events` | 玩家登录/登出事件表 |
+| `..._player_events_occurred_at_index` | 玩家事件按时间范围查询的索引 |
 
 ## 生成一次变更
 
@@ -76,6 +79,8 @@ atlas migrate hash --env mysql
 - 数据迁移不写成 Go 代码：一次性 SQL 放在 `internal/common/migrations/data/`，文件名与 schema 迁移同名
   （后缀 `.addendum.sql`）。`store.Migrate()` 会在 `m.Up()` 之后按版本执行它们；SQL 必须幂等，
   详见 `docs/DB.md`。
+- 需要人工在发布窗口执行的超大导入放在 `internal/common/migrations/manual/`，不嵌入二进制、不参与
+  `store.Migrate()`；执行步骤见 `docs/DB.md` 的“发布窗口手工步骤”。
 - 首次升级到版本化迁移时，如果检测到库中已有 `users` 表但没有 `schema_migrations`，
   会把基线版本直接写入版本表，然后只执行基线之后的迁移：
   - 旧库（没有 `task_output_lines`）→ 基线为 `baseline`；

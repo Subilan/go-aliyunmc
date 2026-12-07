@@ -11,7 +11,7 @@ type PlayerEvent struct {
 	UUID       string    `gorm:"size:36;not null;uniqueIndex:idx_player_events_identity,priority:1" json:"uuid"`
 	Name       string    `gorm:"size:16;not null" json:"name"`
 	EventType  string    `gorm:"size:16;not null;uniqueIndex:idx_player_events_identity,priority:2" json:"event_type"`
-	OccurredAt time.Time `gorm:"not null;uniqueIndex:idx_player_events_identity,priority:3" json:"occurred_at"`
+	OccurredAt time.Time `gorm:"not null;uniqueIndex:idx_player_events_identity,priority:3;index:idx_player_events_occurred_at" json:"occurred_at"`
 	CreatedAt  time.Time `gorm:"not null" json:"created_at"`
 }
 

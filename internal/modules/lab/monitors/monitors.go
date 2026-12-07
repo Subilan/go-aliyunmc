@@ -43,9 +43,6 @@ func GetServerStatusMonitor() *ServerStatusMonitor {
 // GetPlayerCountRealtimeHistory 返回实时人数历史快照；from/to 为零值时该侧不设边界。
 // 监控未初始化时返回空切片。
 func GetPlayerCountRealtimeHistory(from, to time.Time) []PlayerCountPoint {
-	if serverMonitor == nil {
-		return []PlayerCountPoint{}
-	}
 	return serverMonitor.PlayerCountHistory(from, to)
 }
 

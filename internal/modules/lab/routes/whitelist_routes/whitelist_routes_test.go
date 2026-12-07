@@ -16,6 +16,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
 	"github.com/Subilan/go-aliyunmc/internal/common/testutil"
+	labmodels "github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/perms"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/session"
 
@@ -135,10 +136,23 @@ func TestWhitelistAdminAPI(t *testing.T) {
 		t.Fatalf("新增结果不符合预期: %+v", created)
 	}
 
-	// 同名 active、不同 UUID → 409
+	// 同名 active、不同 UUID → 200：名称只是快照，身份只由 UUID 决定
 	w = do(t, handler, "POST", "/lab-v1/whitelist", map[string]any{"name": "Zulu", "uuid": uuidAlpha})
-	if w.Code != http.StatusConflict {
-		t.Fatalf("同名冲突返回 %d，body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusOK {
+		t.Fatalf("同名新增返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	decodeData(t, w, &created)
+	if created.UUID != uuidAlpha || created.Name != "Zulu" {
+		t.Fatalf("同名新增结果不符合预期: %+v", created)
+	}
+	var sameName int64
+	if err := store.DB.Model(&labmodels.WhitelistEntry{}).
+		Where("name = ? AND active = ?", "Zulu", true).
+		Count(&sameName).Error; err != nil {
+		t.Fatalf("统计同名条目失败: %v", err)
+	}
+	if sameName != 2 {
+		t.Fatalf("同名 active 条目数 = %d，期望 2", sameName)
 	}
 
 	// 第二个条目（保证停用操作不会撞上“最后一条”保护）

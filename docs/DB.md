@@ -226,6 +226,7 @@ internal/common/migrations/
 | `..._task_error_longtext` | 任务错误信息改为 longtext |
 | `..._add_login_records` | 登录记录表（最近登录时间由此派生） |
 | `..._add_player_events` | 玩家登录/登出事件表（插件上报，按 `(uuid, event_type, occurred_at)` 幂等） |
+| `..._player_events_occurred_at_index` | 玩家事件按发生时间范围查询的索引（人数历史聚合） |
 
 ## 常见操作
 

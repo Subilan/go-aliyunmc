@@ -183,3 +183,34 @@ func TestRefreshNames(t *testing.T) {
 		}
 	}
 }
+
+// ResolveName 只接受与请求 UUID 一致的 Mojang 响应。
+func TestResolveNameValidatesUUID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"44444444444444444444444444444444","name":"Alice"}`))
+	}))
+	defer server.Close()
+
+	withMojangURL(t, &mojangSessionURL, server.URL+"/")
+
+	if _, err := ResolveName(context.Background(), uuidA); err == nil {
+		t.Fatal("UUID 不匹配时应返回错误")
+	}
+
+	uuidAware := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"11111111111111111111111111111111","name":"Alice"}`))
+	}))
+	defer uuidAware.Close()
+
+	withMojangURL(t, &mojangSessionURL, uuidAware.URL+"/")
+
+	name, err := ResolveName(context.Background(), uuidA)
+	if err != nil {
+		t.Fatalf("解析名称失败: %v", err)
+	}
+	if name != "Alice" {
+		t.Fatalf("名称 = %q，期望 Alice", name)
+	}
+}

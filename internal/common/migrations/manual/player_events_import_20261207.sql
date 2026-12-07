@@ -17,7 +17,7 @@
 --
 -- 用法（在发布窗口内、启动新版本之前）：
 --   mysql -h <host> -u <user> -p <database> < player_events_import_20261207.sql
--- 然后在 docs/DB.md 的“回填后核对”中执行校验 SQL。
+-- 然后在 docs/DB.md「发布窗口手工步骤」第 6 步（导入后核对）执行校验 SQL。
 
 INSERT IGNORE INTO player_events (uuid, name, event_type, occurred_at, created_at) VALUES
 ('1d3e9233-1cae-45c4-950f-531837fa1ca5','Fight_xing','login','2026-07-19 19:28:52.486000','2026-07-19 19:28:52.486000'),

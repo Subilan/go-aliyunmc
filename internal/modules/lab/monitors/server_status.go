@@ -2,6 +2,7 @@ package monitors
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Subilan/go-aliyunmc/internal/common/config"
@@ -10,6 +11,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/dao"
 
 	"github.com/mcstatus-io/mcutil/v4/status"
+	"gorm.io/gorm"
 )
 
 type ServerStatusMonitor struct {
@@ -67,7 +69,10 @@ func (m *ServerStatusMonitor) pollAndStore(ctx context.Context) {
 
 	if err != nil {
 		m.store.StoreError(missingTargetError, m.logger)
-		m.playerCountHistory.Append(now, 0)
+		// 只有确认「没有活跃实例」才算 0 人；查询失败时留断点，避免画出假空服。
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			m.playerCountHistory.Append(now, 0)
+		}
 		return
 	}
 

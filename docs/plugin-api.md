@@ -141,8 +141,8 @@ curl -X POST -H "Authorization: Bearer $PLUGIN_TOKEN" \
   时整批拒绝，响应 `400`，不写入任何行。
 - `(uuid, type, occurred_at)` 是唯一键：插件重试时对同一事件复用相同的 `occurred_at`，
   服务端按唯一键幂等，重复上报不会产生新行，`accepted` 仍返回本次提交的条数。
-- 副作用：服务端用同一 UUID 在批次内 `occurred_at` 最晚的那条事件的 `name` 更新白名单表对应行；
-  UUID 不在白名单中时只记录事件，不新增行。
+- 副作用：服务端用本次真正落库的事件中、同一 UUID `occurred_at` 最晚的那条事件的 `name` 更新白名单表
+  对应行；重试的旧批次不改写名称，已存在更晚事件时也不会回退。UUID 不在白名单中时只记录事件，不新增行。
 - 新落库的事件还会驱动群播报（`player_joined` / `player_left`）与存量人数历史；重试的重复事件
   不重复播报。
 - 名称只是缓存：Mojang 侧的真实改名以插件事件或后台定时刷新为准，`GET /plugin-v1/whitelist`

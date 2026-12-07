@@ -52,14 +52,27 @@ func TestOnlineDatesCoversSession(t *testing.T) {
 	assertDays(t, OnlineDates(uuidA), 1, 2, 3)
 }
 
-// 没有 logout 的会话只计 login 当天。
-func TestOnlineDatesUnclosedSessionOnlyLoginDay(t *testing.T) {
-	resetTables(t)
-	seedEvents(t, uuidA, "Alice",
-		Event{UUID: uuidA, Name: "Alice", Type: EventTypeLogin, OccurredAt: localAt(1, 10)},
-	)
+// 没有 logout 的会话：允许跨一天；跨两天以上兜底到 login 次日末尾。
+func TestOnlineDatesUnclosedSessionTolerance(t *testing.T) {
+	login := localAt(1, 10)
+	rows := []playerEventRow{{EventType: EventTypeLogin, OccurredAt: login}}
 
-	assertDays(t, OnlineDates(uuidA), 1)
+	cases := []struct {
+		name string
+		now  time.Time
+		want []int
+	}{
+		{"同一天", localAt(1, 20), []int{1}},
+		{"跨一天", localAt(2, 8), []int{1, 2}},
+		{"跨两天", localAt(3, 12), []int{1, 2}},
+		{"跨多天", localAt(10, 12), []int{1, 2}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assertDays(t, datesFromEventsAt(rows, c.now), c.want...)
+		})
+	}
 }
 
 // 没有 login 的 logout 计入 logout 当天。
@@ -87,7 +100,8 @@ func TestBatchOnlineDates(t *testing.T) {
 		t.Fatalf("批量查询失败: %v", err)
 	}
 	assertDays(t, result[uuidA], 1, 2, 3)
-	assertDays(t, result[uuidB], 2)
+	// Bob 的 login 没有 logout：按「允许跨一天」计入次日。
+	assertDays(t, result[uuidB], 2, 3)
 	if _, ok := result["not-a-uuid"]; ok {
 		t.Fatal("非法 UUID 不应出现在结果中")
 	}

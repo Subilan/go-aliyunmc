@@ -30,10 +30,6 @@ func HandleRefreshWhitelistName(c *gin.Context) (any, error) {
 	if !exists {
 		return nil, h.HttpError(http.StatusUnauthorized, "未登录")
 	}
-	if user.WhitelistUUID == nil {
-		return nil, h.HttpError(http.StatusForbidden, "未绑定游戏账号")
-	}
-
 	if !whitelistNameRefreshLimiter.Allow(strconv.FormatUint(uint64(user.ID), 10)) {
 		return nil, h.HttpError(http.StatusTooManyRequests, "请求过于频繁，请稍后再试")
 	}

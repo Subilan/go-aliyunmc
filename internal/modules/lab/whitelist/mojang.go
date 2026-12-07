@@ -103,6 +103,11 @@ func ResolveName(ctx context.Context, uuid string) (string, error) {
 		return "", fmt.Errorf("解析 Mojang 响应失败: %w", err)
 	}
 
+	profileUUID, ok := NormalizeUUID(profile.ID)
+	if !ok || profileUUID != normalized {
+		return "", fmt.Errorf("Mojang 返回了不匹配的 UUID: %q", profile.ID)
+	}
+
 	name, ok := NormalizeName(profile.Name)
 	if !ok {
 		return "", fmt.Errorf("Mojang 返回了无效的游戏名: %q", profile.Name)

@@ -161,8 +161,6 @@ func Record(ctx context.Context, events []Event) (int, error) {
 	}
 
 	rows := make([]labmodels.PlayerEvent, 0, len(normalized))
-	latest := make(map[string]string, len(normalized))
-	latestAt := make(map[string]time.Time, len(normalized))
 	for _, event := range normalized {
 		rows = append(rows, labmodels.PlayerEvent{
 			UUID:       event.UUID,
@@ -170,11 +168,6 @@ func Record(ctx context.Context, events []Event) (int, error) {
 			EventType:  event.Type,
 			OccurredAt: event.OccurredAt,
 		})
-
-		if at, ok := latestAt[event.UUID]; !ok || event.OccurredAt.After(at) {
-			latest[event.UUID] = event.Name
-			latestAt[event.UUID] = event.OccurredAt
-		}
 	}
 
 	var fresh []Event
@@ -201,9 +194,27 @@ func Record(ctx context.Context, events []Event) (int, error) {
 			return err
 		}
 
-		// UUID 不在白名单中时 UpdateNameTx 不写任何行。
-		for uuid, name := range latest {
-			if err := whitelist.UpdateNameTx(tx, uuid, name); err != nil {
+		// 只为本次真正落库的事件同步名称：重试的旧批次不再改动白名单里的名称。
+		latest := make(map[string]Event, len(fresh))
+		for _, event := range fresh {
+			if current, ok := latest[event.UUID]; !ok || event.OccurredAt.After(current.OccurredAt) {
+				latest[event.UUID] = event
+			}
+		}
+
+		// UUID 不在白名单中时 updateName 不写任何行。
+		for uuid, event := range latest {
+			var newest time.Time
+			if err := tx.Model(&labmodels.PlayerEvent{}).
+				Where("uuid = ?", uuid).
+				Select("MAX(occurred_at)").
+				Scan(&newest).Error; err != nil {
+				return err
+			}
+			if newest.After(event.OccurredAt) {
+				continue
+			}
+			if err := whitelist.UpdateNameTx(tx, uuid, event.Name); err != nil {
 				return err
 			}
 		}

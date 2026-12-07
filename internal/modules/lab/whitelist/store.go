@@ -136,24 +136,25 @@ func List(q ListQuery) ([]ListedEntry, int64, error) {
 // 玩家事件与定时刷新后续修正。名称不唯一：改名后旧名可能被其他账号占用。
 func Add(ctx context.Context, name string, uuid *string) (*labmodels.WhitelistEntry, error) {
 	playerUUID := ""
-	storedName := ""
-
 	if uuid != nil {
 		normalized, ok := NormalizeUUID(*uuid)
 		if !ok {
 			return nil, ErrInvalidUUID
 		}
 		playerUUID = normalized
-		if storedName, ok = NormalizeName(name); !ok {
-			return nil, ErrInvalidName
-		}
-	} else {
-		resolved, canonicalName, err := ResolveUUID(ctx, name)
+	}
+
+	storedName, ok := NormalizeName(name)
+	if !ok {
+		return nil, ErrInvalidName
+	}
+
+	if uuid == nil {
+		resolved, canonicalName, err := ResolveUUID(ctx, storedName)
 		if err != nil {
 			return nil, err
 		}
 		playerUUID = resolved
-		var ok bool
 		if storedName, ok = NormalizeName(canonicalName); !ok {
 			return nil, ErrInvalidName
 		}
@@ -266,18 +267,26 @@ func UpdateName(ctx context.Context, uuid, name string) error {
 
 // UpdateNameTx 与 UpdateName 相同，但在调用方给定的事务中执行。
 func UpdateNameTx(tx *gorm.DB, uuid, name string) error {
+	_, err := updateName(tx, uuid, name)
+	return err
+}
+
+// updateName 返回实际更新行数。name 列是不区分大小写的排序规则，因此比较时
+// 显式按字节比较，否则仅大小写不同的改名会被当成“没有变化”。
+func updateName(tx *gorm.DB, uuid, name string) (int64, error) {
 	normalizedUUID, ok := NormalizeUUID(uuid)
 	if !ok {
-		return ErrInvalidUUID
+		return 0, ErrInvalidUUID
 	}
 	normalizedName, ok := NormalizeName(name)
 	if !ok {
-		return ErrInvalidName
+		return 0, ErrInvalidName
 	}
 
-	return tx.Model(&labmodels.WhitelistEntry{}).
-		Where("uuid = ? AND name <> ?", normalizedUUID, normalizedName).
-		Update("name", normalizedName).Error
+	result := tx.Model(&labmodels.WhitelistEntry{}).
+		Where("uuid = ? AND BINARY name <> ?", normalizedUUID, normalizedName).
+		Update("name", normalizedName)
+	return result.RowsAffected, result.Error
 }
 
 // RefreshNames 遍历全部白名单条目，用 resolve 获取当前名称并更新有变化的行。
@@ -315,11 +324,14 @@ func RefreshNames(
 		if name == current {
 			continue
 		}
-		if err := UpdateName(ctx, uuid, name); err != nil {
+		rows, err := updateName(store.DB.WithContext(ctx), uuid, name)
+		if err != nil {
 			report(uuid, err)
 			continue
 		}
-		updated++
+		if rows > 0 {
+			updated++
+		}
 	}
 
 	return updated, nil

@@ -63,7 +63,7 @@ func TestPlayerCountHistoryDropsExpiredPoints(t *testing.T) {
 	h := newPlayerCountHistory()
 	h.Append(t0, 1)
 	h.Append(t0.Add(time.Second), 2)
-	h.Append(t0.Add(playerCountHistoryWindow + time.Minute), 3)
+	h.Append(t0.Add(playerCountHistoryWindow+time.Minute), 3)
 
 	points := h.SnapshotRange(time.Time{}, time.Time{})
 	if len(points) != 1 {
