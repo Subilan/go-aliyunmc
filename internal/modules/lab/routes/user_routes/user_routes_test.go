@@ -36,6 +36,8 @@ func TestMain(m *testing.M) {
 
 	code := m.Run()
 
+	whitelistNameRefreshLimiter.Stop()
+
 	cleanup()
 	os.Exit(code)
 }

@@ -3,8 +3,10 @@ package monitors
 import (
 	"context"
 	"fmt"
-	"github.com/Subilan/go-aliyunmc/internal/modules/lab/tasks"
 	"sync"
+	"time"
+
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/tasks"
 )
 
 var emptyValueError = fmt.Errorf("empty_value")
@@ -18,7 +20,6 @@ var (
 	backupMonitor           *BackupMonitor
 	spotInterruptionMonitor *SpotInterruptionMonitor
 	bestEcsCandidateMonitor *BestEcsCandidateMonitor
-	playerListSampler       *PlayerListSampler
 	balanceSampler          *BalanceSampler
 	systemMetricsSampler    *SystemMetricsSampler
 	initializeOnce          sync.Once
@@ -29,11 +30,6 @@ func GetSystemMetricsSampler() *SystemMetricsSampler {
 	return systemMetricsSampler
 }
 
-// GetPlayerListSampler 返回玩家列表采样器实例。
-func GetPlayerListSampler() *PlayerListSampler {
-	return playerListSampler
-}
-
 // GetBalanceSampler 返回余额采样器实例。
 func GetBalanceSampler() *BalanceSampler {
 	return balanceSampler
@@ -42,6 +38,15 @@ func GetBalanceSampler() *BalanceSampler {
 // GetServerStatusMonitor 返回服务器状态监控器实例。
 func GetServerStatusMonitor() *ServerStatusMonitor {
 	return serverMonitor
+}
+
+// GetPlayerCountRealtimeHistory 返回实时人数历史快照；from/to 为零值时该侧不设边界。
+// 监控未初始化时返回空切片。
+func GetPlayerCountRealtimeHistory(from, to time.Time) []PlayerCountPoint {
+	if serverMonitor == nil {
+		return []PlayerCountPoint{}
+	}
+	return serverMonitor.PlayerCountHistory(from, to)
 }
 
 // GetAutoArchiveIdleMonitor 返回空服自动归档监控器实例。
@@ -74,10 +79,10 @@ func MustInitialize(ctx context.Context) {
 		backupMonitor = newBackupMonitor()
 		spotInterruptionMonitor = newSpotInterruptionMonitor()
 		bestEcsCandidateMonitor = newBestEcsCandidateMonitor()
-		playerListSampler = newPlayerListSampler()
 		balanceSampler = newBalanceSampler()
 		systemMetricsSampler = newSystemMetricsSampler()
-		playerPresenceMonitor := newPlayerPresenceMonitor(playerListSampler, serverMonitor)
+		playerPresenceMonitor := newPlayerPresenceMonitor()
+		whitelistNameMonitor := newWhitelistNameMonitor()
 
 		tasks.SnapshotServerStatus = serverMonitor.Snapshot
 		tasks.SnapshotBestEcsCandidate = bestEcsCandidateMonitor.Snapshot
@@ -90,9 +95,9 @@ func MustInitialize(ctx context.Context) {
 		go backupMonitor.run(ctx)
 		go spotInterruptionMonitor.run(ctx)
 		go bestEcsCandidateMonitor.run(ctx)
-		go playerListSampler.run(ctx)
 		go balanceSampler.run(ctx)
 		go systemMetricsSampler.run(ctx)
 		go playerPresenceMonitor.run(ctx)
+		go whitelistNameMonitor.run(ctx)
 	})
 }

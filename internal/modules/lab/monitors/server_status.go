@@ -13,17 +13,27 @@ import (
 )
 
 type ServerStatusMonitor struct {
-	interval time.Duration
-	store    *states.HubbedStore[states.ServerStatusState]
-	logger   *log_util.NamedLogger
+	interval           time.Duration
+	store              *states.HubbedStore[states.ServerStatusState]
+	playerCountHistory *playerCountHistory
+	logger             *log_util.NamedLogger
 }
 
 func newServerStatusMonitor() *ServerStatusMonitor {
 	return &ServerStatusMonitor{
-		interval: time.Duration(config.Get().Monitors.Server.PollIntervalSec) * time.Second,
-		store:    states.NewHubbedStore[states.ServerStatusState](),
-		logger:   log_util.NewNamedLogger("[monitor/server] ", "server-status-monitor"),
+		interval:           time.Duration(config.Get().Monitors.Server.PollIntervalSec) * time.Second,
+		store:              states.NewHubbedStore[states.ServerStatusState](),
+		playerCountHistory: newPlayerCountHistory(),
+		logger:             log_util.NewNamedLogger("[monitor/server] ", "server-status-monitor"),
 	}
+}
+
+// PlayerCountHistory 返回实时人数历史快照；from/to 为零值时该侧不设边界。
+func (m *ServerStatusMonitor) PlayerCountHistory(from, to time.Time) []PlayerCountPoint {
+	if m == nil {
+		return []PlayerCountPoint{}
+	}
+	return m.playerCountHistory.SnapshotRange(from, to)
 }
 
 func (m *ServerStatusMonitor) Snapshot() states.State[states.ServerStatusState] {
@@ -51,10 +61,13 @@ func (m *ServerStatusMonitor) run(ctx context.Context) {
 }
 
 func (m *ServerStatusMonitor) pollAndStore(ctx context.Context) {
+	now := time.Now()
+
 	ip, err := dao.GetActiveInstanceIpNonEmpty()
 
 	if err != nil {
 		m.store.StoreError(missingTargetError, m.logger)
+		m.playerCountHistory.Append(now, 0)
 		return
 	}
 
@@ -70,6 +83,7 @@ func (m *ServerStatusMonitor) pollAndStore(ctx context.Context) {
 		next.PlayerCount = 0
 		next.MaxPlayerCount = 0
 		m.store.ForceStore(next, m.logger)
+		m.playerCountHistory.Append(now, 0)
 		return
 	}
 
@@ -83,5 +97,6 @@ func (m *ServerStatusMonitor) pollAndStore(ctx context.Context) {
 		}
 	}
 
+	m.playerCountHistory.Append(now, next.PlayerCount)
 	m.store.Store(next, m.logger)
 }

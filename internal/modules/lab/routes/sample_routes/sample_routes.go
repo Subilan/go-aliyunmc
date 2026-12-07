@@ -15,8 +15,8 @@ func Bind(router *gin.RouterGroup) {
 	authorized.Use(mid.Perm())
 
 	{
-		authorized.GET("/player-list-history", h.G(HandleGetPlayerListHistory))
-		authorized.GET("/player-online-ranges", h.G(HandleGetPlayerOnlineRanges))
+		authorized.GET("/player-count-realtime-history", h.G(HandleGetPlayerCountRealtimeHistory))
+		authorized.GET("/player-count-history", h.G(HandleGetPlayerCountHistory))
 		authorized.GET("/account-balance-history", h.G(HandleGetAccountBalanceHistory))
 		authorized.GET("/account-balance-stats", h.G(HandleGetAccountBalanceStats))
 	}

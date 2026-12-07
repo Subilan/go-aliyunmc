@@ -13,6 +13,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerdata"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerevents"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 )
 
@@ -162,38 +163,35 @@ func computeLoginLeaderboard(metric string) ([]Entry, error) {
 		return nil, fmt.Errorf("读取白名单失败: %w", err)
 	}
 
-	// Collect eligible player names for batch query
-	var playerNames []string
-	uuidToName := make(map[string]string)
+	// Collect eligible UUIDs for the batch query.
+	var eligibleUUIDs []string
 	for _, uuid := range uuids {
 		if excludeUUIDs[uuid] {
 			continue
 		}
-		name := nameMap[uuid]
-		if name == "" {
+		if nameMap[uuid] == "" {
 			continue
 		}
-		playerNames = append(playerNames, name)
-		uuidToName[uuid] = name
+		eligibleUUIDs = append(eligibleUUIDs, uuid)
 	}
 
-	datesByName, err := playerdata.BatchQueryOnlineDates(playerNames)
+	datesByUUID, err := playerevents.BatchOnlineDates(eligibleUUIDs)
 	if err != nil {
 		return nil, fmt.Errorf("查询在线数据失败: %w", err)
 	}
 
 	var entries []Entry
-	for uuid, name := range uuidToName {
-		dates := datesByName[name]
+	for _, uuid := range eligibleUUIDs {
+		dates := datesByUUID[uuid]
 		var value float64
 		if metric == "login_days" {
 			value = float64(len(dates))
 		} else {
-			value = float64(playerdata.ComputeJoinStreak(dates))
+			value = float64(playerevents.ComputeJoinStreak(dates))
 		}
 		entries = append(entries, Entry{
 			UUID:       uuid,
-			PlayerName: name,
+			PlayerName: nameMap[uuid],
 			Value:      value,
 		})
 	}
@@ -336,21 +334,11 @@ func computeBlocksMined(uuid string) (float64, bool) {
 }
 
 func computeLoginDays(uuid string) (float64, bool) {
-	name := whitelist.LookupName(uuid)
-	if name == "" {
-		return 0, false
-	}
-	dates := playerdata.QueryOnlineDates(name)
-	return float64(len(dates)), true
+	return float64(len(playerevents.OnlineDates(uuid))), true
 }
 
 func computeJoinStreak(uuid string) (float64, bool) {
-	name := whitelist.LookupName(uuid)
-	if name == "" {
-		return 0, false
-	}
-	streak := playerdata.QueryJoinStreak(name)
-	return float64(streak), true
+	return float64(playerevents.JoinStreak(uuid)), true
 }
 
 func computeAvgMoveDistance(uuid string) (float64, bool) {

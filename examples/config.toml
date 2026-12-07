@@ -211,13 +211,13 @@ max_trade_price = 0.6
 # 正则表达式，表示对实例规格名（实例类型）的筛选，符合该正则表达式的实例会被过滤，例如 ^ecs\\.(e|s6|xn4|n4|mn4|e4|t|d).*$
 instance_type_exclusion = ''
 
-[samplers]
-[samplers.player_count]
-# 内存中最多存储的数据点数量
-max_data_points = 100
-# 采样间隔（秒）
-sample_interval_sec = 5
+[monitors.whitelist_names]
+# 是否启用白名单名称定时刷新；通过 Mojang 按 UUID 获取当前名称
+enabled = true
+# 全量刷新间隔（小时）
+interval_hours = 6
 
+[samplers]
 [samplers.balance]
 # 内存中最多存储的数据点数量
 max_data_points = 100

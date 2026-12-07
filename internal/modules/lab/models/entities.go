@@ -12,5 +12,6 @@ func Entities() []any {
 		&UserPreference{},
 		&Changelog{},
 		&WhitelistEntry{},
+		&PlayerEvent{},
 	}
 }

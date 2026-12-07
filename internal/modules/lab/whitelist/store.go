@@ -2,6 +2,9 @@
 //
 // 游戏服务器插件通过 /plugin-v1/whitelist 只读接口读取启用条目；后端是唯一
 // 写入方。停用只把 active 置为 false，永不物理删除，因此历史排行榜仍能解析名称。
+//
+// uuid 是唯一身份；name 只是当前名称的缓存快照，由玩家事件与定时刷新维护，
+// 改名后旧名可能被其他账号占用，因此名称不唯一。
 package whitelist
 
 import (
@@ -19,10 +22,8 @@ import (
 )
 
 var (
-	// ErrPlayerNotFound 表示 Mojang 没有该游戏名的账号。
+	// ErrPlayerNotFound 表示 Mojang 没有该游戏名或 UUID 对应的账号。
 	ErrPlayerNotFound = errors.New("玩家不存在")
-	// ErrNameTaken 表示同名的其他账号已占用该游戏名。
-	ErrNameTaken = errors.New("该游戏名已在白名单中")
 	// ErrInvalidName 表示游戏名不合法。
 	ErrInvalidName = errors.New("游戏名格式不正确")
 	// ErrInvalidUUID 表示调用方提供的 UUID 不合法。
@@ -55,7 +56,8 @@ type ListedEntry struct {
 	BoundUsername *string `json:"bound_username"`
 }
 
-// List 返回白名单列表与总数。keyword 匹配名称模糊或 UUID 精确。
+// List 返回白名单列表与总数。keyword 匹配名称模糊或 UUID 精确；它只影响列表
+// 展示，不参与身份解析。
 func List(q ListQuery) ([]ListedEntry, int64, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -84,7 +86,7 @@ func List(q ListQuery) ([]ListedEntry, int64, error) {
 
 	entries := make([]labmodels.WhitelistEntry, 0, limit)
 	if err := base().
-		Order("name ASC").
+		Order("name ASC, uuid ASC").
 		Limit(limit).
 		Offset(offset).
 		Find(&entries).Error; err != nil {
@@ -129,55 +131,48 @@ func List(q ListQuery) ([]ListedEntry, int64, error) {
 	return items, total, nil
 }
 
-// Add 新增或重新启用一个白名单条目。uuid 为 nil 时按名称向 Mojang 解析。
+// Add 新增或重新启用一个白名单条目。uuid 为 nil 时按名称向 Mojang 解析，
+// 存储其返回的当前名称；否则存调用方传入的名称，不额外请求 Mojang，名称由
+// 玩家事件与定时刷新后续修正。名称不唯一：改名后旧名可能被其他账号占用。
 func Add(ctx context.Context, name string, uuid *string) (*labmodels.WhitelistEntry, error) {
-	name = strings.TrimSpace(name)
-	if !gameNamePattern.MatchString(name) {
-		return nil, ErrInvalidName
-	}
-
 	playerUUID := ""
+	storedName := ""
+
 	if uuid != nil {
 		normalized, ok := NormalizeUUID(*uuid)
 		if !ok {
 			return nil, ErrInvalidUUID
 		}
 		playerUUID = normalized
+		if storedName, ok = NormalizeName(name); !ok {
+			return nil, ErrInvalidName
+		}
 	} else {
-		resolved, _, err := ResolveUUID(ctx, name)
+		resolved, canonicalName, err := ResolveUUID(ctx, name)
 		if err != nil {
 			return nil, err
 		}
 		playerUUID = resolved
+		var ok bool
+		if storedName, ok = NormalizeName(canonicalName); !ok {
+			return nil, ErrInvalidName
+		}
 	}
 
 	entry := &labmodels.WhitelistEntry{}
 	err := store.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 同一 active 名称只允许一个 UUID 占用；停用行不参与该约束。
-		var occupied labmodels.WhitelistEntry
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Select("id", "uuid").
-			Where("name = ? AND active = ?", name, true).
-			Take(&occupied).Error
-		switch {
-		case err == nil && occupied.UUID != playerUUID:
-			return ErrNameTaken
-		case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
-			return err
-		}
-
-		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("uuid = ?", playerUUID).
 			Take(entry).Error
 		switch {
 		case err == nil:
 			if err := tx.Model(entry).
-				Updates(map[string]any{"name": name, "active": true}).Error; err != nil {
+				Updates(map[string]any{"name": storedName, "active": true}).Error; err != nil {
 				return err
 			}
 			return tx.First(entry, entry.ID).Error
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			*entry = labmodels.WhitelistEntry{UUID: playerUUID, Name: name, Active: true}
+			*entry = labmodels.WhitelistEntry{UUID: playerUUID, Name: storedName, Active: true}
 			return tx.Create(entry).Error
 		default:
 			return err
@@ -221,42 +216,113 @@ type Entry struct {
 	Name string `json:"name"`
 }
 
-// ActiveList 返回全部启用条目的 UUID 与名称，按名称排序。只读取两列，
+// ActiveList 返回全部启用条目的 UUID 与名称，按名称、UUID 排序。只读取两列，
 // 供 /plugin-v1/whitelist 使用。
 func ActiveList() ([]Entry, error) {
 	entries := make([]Entry, 0, 32)
 	if err := store.DB.Model(&labmodels.WhitelistEntry{}).
 		Select("uuid", "name").
 		Where("active = ?", true).
-		Order("name ASC").
+		Order("name ASC, uuid ASC").
 		Find(&entries).Error; err != nil {
 		return nil, err
 	}
 	return entries, nil
 }
 
-// ActiveEntries 返回全部启用的条目，按名称排序。
+// ActiveEntries 返回全部启用的条目，按名称、UUID 排序。
 func ActiveEntries() ([]labmodels.WhitelistEntry, error) {
 	entries := make([]labmodels.WhitelistEntry, 0, 32)
 	if err := store.DB.
 		Where("active = ?", true).
-		Order("name ASC").
+		Order("name ASC, uuid ASC").
 		Find(&entries).Error; err != nil {
 		return nil, err
 	}
 	return entries, nil
 }
 
-// FindActiveByName 按名称查找启用的条目。名称比较依赖列上的
-// utf8mb4_general_ci 排序规则，因此大小写不敏感。
-func FindActiveByName(name string) (*labmodels.WhitelistEntry, error) {
+// FindActiveByUUID 按 UUID 查找启用的条目；UUID 不合法时返回 gorm.ErrRecordNotFound。
+func FindActiveByUUID(uuid string) (*labmodels.WhitelistEntry, error) {
+	normalized, ok := NormalizeUUID(uuid)
+	if !ok {
+		return nil, gorm.ErrRecordNotFound
+	}
+
 	entry := &labmodels.WhitelistEntry{}
 	if err := store.DB.
-		Where("name = ? AND active = ?", strings.TrimSpace(name), true).
+		Where("uuid = ? AND active = ?", normalized, true).
 		Take(entry).Error; err != nil {
 		return nil, err
 	}
 	return entry, nil
+}
+
+// UpdateName 把指定 UUID 的条目名称更新为 name；UUID 不存在时静默成功。
+// 名称未变化时不产生写操作。
+func UpdateName(ctx context.Context, uuid, name string) error {
+	return UpdateNameTx(store.DB.WithContext(ctx), uuid, name)
+}
+
+// UpdateNameTx 与 UpdateName 相同，但在调用方给定的事务中执行。
+func UpdateNameTx(tx *gorm.DB, uuid, name string) error {
+	normalizedUUID, ok := NormalizeUUID(uuid)
+	if !ok {
+		return ErrInvalidUUID
+	}
+	normalizedName, ok := NormalizeName(name)
+	if !ok {
+		return ErrInvalidName
+	}
+
+	return tx.Model(&labmodels.WhitelistEntry{}).
+		Where("uuid = ? AND name <> ?", normalizedUUID, normalizedName).
+		Update("name", normalizedName).Error
+}
+
+// RefreshNames 遍历全部白名单条目，用 resolve 获取当前名称并更新有变化的行。
+// resolve 返回 ErrPlayerNotFound 时跳过；其他错误交给 onError 后继续。
+// 返回实际更新行数；只有读取数据库失败才返回 error。
+func RefreshNames(
+	ctx context.Context,
+	resolve func(context.Context, string) (string, error),
+	onError func(uuid string, err error),
+) (int, error) {
+	names, err := NameMap()
+	if err != nil {
+		return 0, err
+	}
+
+	report := func(uuid string, err error) {
+		if onError != nil {
+			onError(uuid, err)
+		}
+	}
+
+	updated := 0
+	for uuid, current := range names {
+		if ctx.Err() != nil {
+			return updated, nil
+		}
+
+		name, err := resolve(ctx, uuid)
+		if err != nil {
+			if !errors.Is(err, ErrPlayerNotFound) {
+				report(uuid, err)
+			}
+			continue
+		}
+		if name == current {
+			continue
+		}
+		if err := UpdateName(ctx, uuid, name); err != nil {
+			report(uuid, err)
+			continue
+		}
+		updated++
+	}
+
+	return updated, nil
 }
 
 // NameMap 返回全部条目（含已停用）的 UUID→名称映射，用于解析历史数据。
@@ -294,6 +360,15 @@ func LookupName(uuid string) string {
 		return ""
 	}
 	return names[0]
+}
+
+// NormalizeName 去除首尾空白并校验 Minecraft 游戏名格式。
+func NormalizeName(raw string) (string, bool) {
+	name := strings.TrimSpace(raw)
+	if !gameNamePattern.MatchString(name) {
+		return "", false
+	}
+	return name, true
 }
 
 // NormalizeUUID 把 UUID 规范化为小写虚线格式；不合法时返回 false。

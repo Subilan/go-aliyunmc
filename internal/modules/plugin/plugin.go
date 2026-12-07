@@ -45,4 +45,5 @@ func Bind(engine *gin.Engine) {
 	router.Use(RateLimit(rt))
 	router.Use(RequireToken(rt))
 	router.GET("/whitelist", handleWhitelist)
+	router.POST("/player-events", handlePlayerEvents)
 }

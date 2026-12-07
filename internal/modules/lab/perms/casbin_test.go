@@ -29,6 +29,7 @@ func TestEmbeddedPolicyLoads(t *testing.T) {
 		{perm_util.RoleBasic, "/lab-v1/task/42/interrupt", "POST", false},
 		{perm_util.RoleBasic, "/lab-v1/user/forum-account", "GET", true},
 		{perm_util.RoleBasic, "/lab-v1/user/forum-account", "PATCH", true},
+		{perm_util.RoleBasic, "/lab-v1/user/whitelist/refresh-name", "POST", true},
 		{perm_util.RoleOperator, createCustomInstanceObj, "execute", true},
 		{perm_util.RoleBasic, createCustomInstanceObj, "execute", false},
 		{perm_util.RoleBasic, "/lab-v1/monitor/auto-archive-idle", "GET", true},
@@ -41,6 +42,9 @@ func TestEmbeddedPolicyLoads(t *testing.T) {
 		{perm_util.RoleBasic, "/lab-v1/whitelist", "GET", false},
 		{perm_util.RoleBasic, "/lab-v1/whitelist", "POST", false},
 		{perm_util.RoleBasic, "/lab-v1/whitelist/11111111-1111-1111-1111-111111111111", "DELETE", false},
+		{perm_util.RoleBasic, "/lab-v1/samples/player-count-realtime-history", "GET", true},
+		{perm_util.RoleBasic, "/lab-v1/samples/player-count-history", "GET", true},
+		{perm_util.RoleBasic, "/lab-v1/samples/player-list-history", "GET", false},
 	}
 
 	for _, c := range cases {

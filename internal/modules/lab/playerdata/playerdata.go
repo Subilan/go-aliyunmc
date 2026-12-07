@@ -2,18 +2,14 @@ package playerdata
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/Subilan/go-aliyunmc/internal/common/cache"
 	"github.com/Subilan/go-aliyunmc/internal/common/paths"
-	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/mc"
-	"github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
 )
 
 const (
@@ -162,137 +158,6 @@ func AdvancementCategory(key string) string {
 		return after
 	}
 	return before
-}
-
-// playerNameMatchExpr returns a SQL expression that matches playerName
-// within the comma-separated player_names column.
-func playerNameMatchExpr() string {
-	return "CONCAT(',', player_names, ',') LIKE CONCAT('%,', ?, ',%')"
-}
-
-// QueryOnlineDates returns sorted list of dates when the player was online.
-func QueryOnlineDates(playerName string) []time.Time {
-	if playerName == "" {
-		return nil
-	}
-
-	var dates []time.Time
-	query := fmt.Sprintf(
-		"SELECT DISTINCT DATE(created_at) AS date FROM player_list_samples WHERE %s ORDER BY date DESC",
-		playerNameMatchExpr(),
-	)
-	if err := store.DB.Raw(query, playerName).Pluck("date", &dates).Error; err != nil {
-		return nil
-	}
-
-	sort.Slice(dates, func(i, j int) bool { return dates[i].Before(dates[j]) })
-	return dates
-}
-
-// QueryLastSeen returns the most recent time the player appeared online.
-func QueryLastSeen(playerName string) *time.Time {
-	if playerName == "" {
-		return nil
-	}
-
-	query := fmt.Sprintf(
-		"SELECT MAX(created_at) FROM player_list_samples WHERE %s",
-		playerNameMatchExpr(),
-	)
-
-	var lastSeen time.Time
-	if err := store.DB.Raw(query, playerName).Scan(&lastSeen).Error; err != nil {
-		return nil
-	}
-	if lastSeen.IsZero() {
-		return nil
-	}
-	return &lastSeen
-}
-
-// QueryJoinStreak returns the maximum number of consecutive days
-// the player has appeared online in their entire history.
-func QueryJoinStreak(playerName string) int {
-	return ComputeJoinStreak(QueryOnlineDates(playerName))
-}
-
-// ComputeJoinStreak computes the max consecutive day streak from sorted dates.
-func ComputeJoinStreak(dates []time.Time) int {
-	if len(dates) == 0 {
-		return 0
-	}
-
-	maxStreak := 1
-	currentStreak := 1
-	day := 24 * time.Hour
-
-	for i := 1; i < len(dates); i++ {
-		if dates[i].Sub(dates[i-1]) == day {
-			currentStreak++
-		} else {
-			if currentStreak > maxStreak {
-				maxStreak = currentStreak
-			}
-			currentStreak = 1
-		}
-	}
-	if currentStreak > maxStreak {
-		maxStreak = currentStreak
-	}
-
-	return maxStreak
-}
-
-// BatchQueryOnlineDates fetches online dates for multiple player names in a single query.
-func BatchQueryOnlineDates(playerNames []string) (map[string][]time.Time, error) {
-	if len(playerNames) == 0 {
-		return map[string][]time.Time{}, nil
-	}
-
-	nameSet := make(map[string]bool, len(playerNames))
-	for _, n := range playerNames {
-		nameSet[n] = true
-	}
-
-	type row struct {
-		PlayerNames string
-		CreatedAt   time.Time
-	}
-	var rows []row
-	if err := store.DB.Raw(
-		"SELECT player_names, created_at FROM player_list_samples",
-	).Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-
-	result := make(map[string][]time.Time)
-	for _, r := range rows {
-		for _, name := range labmodels.SplitPlayerNames(r.PlayerNames) {
-			if nameSet[name] {
-				d := r.CreatedAt.Truncate(24 * time.Hour)
-				result[name] = append(result[name], d)
-			}
-		}
-	}
-
-	for name, dates := range result {
-		result[name] = uniqueSortedDates(dates)
-	}
-
-	return result, nil
-}
-
-func uniqueSortedDates(dates []time.Time) []time.Time {
-	seen := make(map[time.Time]bool)
-	var unique []time.Time
-	for _, d := range dates {
-		if !seen[d] {
-			seen[d] = true
-			unique = append(unique, d)
-		}
-	}
-	sort.Slice(unique, func(i, j int) bool { return unique[i].Before(unique[j]) })
-	return unique
 }
 
 // ReadMinecraftPlaytime reads the playtime (in seconds) from the player's stats JSON

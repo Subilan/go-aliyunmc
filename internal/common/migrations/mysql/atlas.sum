@@ -1,4 +1,4 @@
-h1:jWi9oocdcoJsHQyVfIbokXCkswR3cCBNxOfXQCflE1Q=
+h1:DeB4KXvWMdSy07CsOolAkbqfdntMADOlX81fCwe8J48=
 20261017062536_baseline.up.sql h1:e4+RMa7DJFdoZlz1R3EDU6HdDuwebuoi9TK0r9UWUWE=
 20261017062544_task_output_lines.up.sql h1:8KetWYN8QuoXMYM+Uyh1DQvyESam1jIV8k4eQvvr8EE=
 20261107203219_task_error_longtext.up.sql h1:gvRq2ZTKnUGucZbpI4Jv1EafTIwb60CxMkuyevatRwE=
@@ -7,3 +7,4 @@ h1:jWi9oocdcoJsHQyVfIbokXCkswR3cCBNxOfXQCflE1Q=
 20261124000000_board_icon_names.up.sql h1:RhtU06WVanCYFOlvyKhnbdkvYZeUj61gpPxfLrta698=
 20261204150000_username_unique.up.sql h1:o8bMh8ZK+oQtrXf1MqW59HcKHOFBu/dUpe/KOAU+HCM=
 20261206035831_add_whitelist_entries.up.sql h1:IxD7TIH5rQ2woRFPWRPOdMi/r587Etml1L7sGXzYg6M=
+20261207081049_add_player_events.up.sql h1:csApPBITmRrpfDiaQW4oanPTwMzM3KmD1HvBvEx1Qnc=

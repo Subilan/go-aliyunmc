@@ -78,8 +78,6 @@ func mapError(err error) error {
 	switch {
 	case errors.Is(err, whitelist.ErrInvalidName), errors.Is(err, whitelist.ErrInvalidUUID):
 		return h.HttpError(http.StatusBadRequest, err.Error())
-	case errors.Is(err, whitelist.ErrNameTaken):
-		return h.HttpError(http.StatusConflict, err.Error())
 	case errors.Is(err, whitelist.ErrPlayerNotFound):
 		return h.HttpError(http.StatusNotFound, err.Error())
 	default:

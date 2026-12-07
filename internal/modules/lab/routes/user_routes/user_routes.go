@@ -38,6 +38,7 @@ func Bind(router *gin.RouterGroup) {
 			authorized.DELETE("", h.G(HandleDeleteSelf))
 			authorized.POST("/whitelist/bind", h.B(HandleBindWhitelist))
 			authorized.POST("/whitelist/unbind", h.G(HandleUnbindWhitelist))
+			authorized.POST("/whitelist/refresh-name", mid.Whitelisted(), h.G(HandleRefreshWhitelistName))
 			authorized.GET("/preferences", h.G(HandleGetPreferences))
 			authorized.PUT("/preferences", h.B(HandleSetPreferences))
 			authorized.GET("/forum-account", h.G(HandleGetForumAccount))

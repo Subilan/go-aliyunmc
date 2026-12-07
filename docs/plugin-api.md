@@ -1,12 +1,15 @@
 ---
 title: 游戏插件接口
-description: /plugin-v1 的 Bearer Token 认证、白名单轮询、ETag 304 与部署安全要求。
+description: /plugin-v1 的 Bearer Token 认证、白名单轮询、ETag 304、玩家事件上报与部署安全要求。
 ---
 
-# 游戏插件白名单接口
+# 游戏插件接口：白名单与玩家事件
 
 游戏服务器插件通过本接口轮询当前启用中的白名单，不再直连数据库。后端不推送变更，插件按固定间隔
 拉取全量名单并替换本地缓存。
+
+插件同时通过 `POST /plugin-v1/player-events` 上报玩家登录/登出事件：后端持久化事件，并把事件里的
+当前名称同步到白名单表，供下次轮询拿到新名称。
 
 ## 配置
 
@@ -80,9 +83,9 @@ curl -H "Authorization: Bearer $PLUGIN_TOKEN" \
 |---|---|
 | `entries` | 全部 `active = 1` 的条目；没有条目时为空数组 |
 | `entries[].uuid` | 小写虚线格式的 Minecraft UUID |
-| `entries[].name` | 当前游戏名；名称比较按数据库排序规则大小写不敏感 |
+| `entries[].name` | 最近一次事件或定时刷新得到的当前名称；可能短暂滞后于 Mojang，仅用于展示与本地匹配，身份始终是 `uuid` |
 
-条目按名称升序返回。接口只返回启用条目，插件不需要再判断 `active`。
+条目按名称升序、同名时按 UUID 升序返回，保证同一份名单的 ETag 稳定。接口只返回启用条目，插件不需要再判断 `active`。
 
 ### ETag 与 304
 
@@ -110,6 +113,49 @@ If-None-Match: "<上次的 ETag>"
 
 响应沿用项目约定：成功为 `{"data": ...}`，失败为 `{"details": "..."}`。
 
+## POST /plugin-v1/player-events
+
+插件在玩家登录、登出时上报事件。认证方式与白名单接口相同（Bearer Token），并共享同一个
+`rate_limit_per_minute` 配额。
+
+```bash
+curl -X POST -H "Authorization: Bearer $PLUGIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"events":[{"uuid":"069a79f4-44e9-4726-a5be-fca90e38aaf5","name":"Notch","type":"login","occurred_at":"2026-12-07T12:00:00.123Z"}]}' \
+  https://mc.example.com/plugin-v1/player-events
+```
+
+```json
+{"data": {"accepted": 1}}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `events` | 事件数组；一次最多 100 条，超过整批拒绝，插件应自行分批 |
+| `events[].uuid` | Minecraft UUID；带或不带连字符都可以，服务端规范化为小写虚线格式 |
+| `events[].name` | 事件发生时插件观察到的游戏名，1–16 位字母、数字或下划线 |
+| `events[].type` | `login` 或 `logout` |
+| `events[].occurred_at` | RFC3339 时间；服务端截断到毫秒 |
+
+- 任一条不合法（空数组、超过 100 条、UUID/名称格式错误、未知 `type`、缺少 `occurred_at`）
+  时整批拒绝，响应 `400`，不写入任何行。
+- `(uuid, type, occurred_at)` 是唯一键：插件重试时对同一事件复用相同的 `occurred_at`，
+  服务端按唯一键幂等，重复上报不会产生新行，`accepted` 仍返回本次提交的条数。
+- 副作用：服务端用同一 UUID 在批次内 `occurred_at` 最晚的那条事件的 `name` 更新白名单表对应行；
+  UUID 不在白名单中时只记录事件，不新增行。
+- 新落库的事件还会驱动群播报（`player_joined` / `player_left`）与存量人数历史；重试的重复事件
+  不重复播报。
+- 名称只是缓存：Mojang 侧的真实改名以插件事件或后台定时刷新为准，`GET /plugin-v1/whitelist`
+  可能短暂返回旧名称。
+
+| 状态码 | 含义 |
+|---|---|
+| `200` | 整批受理，`data.accepted` 为受理条数 |
+| `400` | 请求体不是 JSON，或任一事件不合法；`details` 给出原因 |
+| `401` | token 缺失或错误 |
+| `429` | 超过 `rate_limit_per_minute` |
+| `500` | 服务端写入失败 |
+
 ## 轮询建议
 
 - 间隔 30–60 秒即可；白名单变更不需要秒级生效。
@@ -121,5 +167,5 @@ If-None-Match: "<上次的 ETag>"
 ## 安全边界
 
 token 是 bearer 凭证：它证明“持有这个字符串”，不证明“这是哪台机器上的插件”。如果 token
-从插件配置、备份或日志中泄露，任何能访问该接口的人都能读取名单。需要密码学意义上的调用方
+从插件配置、备份或日志中泄露，任何能访问该接口的人都能读取名单，也能伪造玩家事件、改写白名单里的当前名称。需要密码学意义上的调用方
 身份时，应改用 mTLS 或按实例下发独立凭证；当前单游戏服的部署使用 bearer token。

@@ -12,6 +12,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/dao"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerdata"
+	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerevents"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 
 	"github.com/gin-gonic/gin"
@@ -63,10 +64,10 @@ func HandleGetStats(c *gin.Context) (any, error) {
 
 	playtime, _ := playerdata.ReadMinecraftPlaytime(uuid)
 
-	joinStreak := playerdata.QueryJoinStreak(playerName)
+	joinStreak := playerevents.JoinStreak(uuid)
 
 	var lastSeen *int64
-	if t := playerdata.QueryLastSeen(playerName); t != nil {
+	if t := playerevents.LastSeen(uuid); t != nil {
 		ts := t.UnixMilli()
 		lastSeen = &ts
 	}
@@ -76,7 +77,7 @@ func HandleGetStats(c *gin.Context) (any, error) {
 		Playtime:            playtime,
 		AdvancementProgress: advProgress,
 		PlayerName:          playerName,
-		OnlineDates:         playerdata.QueryOnlineDates(playerName),
+		OnlineDates:         playerevents.OnlineDates(uuid),
 		JoinStreak:          joinStreak,
 		LastSeen:            lastSeen,
 	}, nil

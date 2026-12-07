@@ -152,6 +152,57 @@ internal/common/migrations/
 `\n`，所以重建结果与旧版一致。只处理已经结束的任务；发布期间仍在运行的任务会在后续
 `migrate` 时补上。
 
+## 发布窗口手工步骤（移除玩家列表采样器）
+
+采样器移除后 `player_list_samples` 不再读写，但表保留（不 DROP、不新增迁移），`PlayerListSample`
+模型标为 `Deprecated`，继续留在 `Entities()` 中以维持 Atlas 一致。历史数据以预生成的导入 SQL
+交付，在**新版本启动之前**执行：
+
+1. 备份数据库。
+2. 停机（停止写入该表；停机期间的数据不会进入导入文件）。
+3. 从 `config.toml` 删除 `[samplers.player_count]`；`DisallowUnknownFields` 会让仍带该段的配置
+   启动失败。
+4. 用新版本二进制执行一次 `./aliyunmc migrate`，但**不要启动应用**。本次发布包含
+   `20261207081049_add_player_events`，会创建导入目标表 `player_events`。导入不能早于这一步：
+   生产当前没有该表，而迁移是普通 `CREATE TABLE`，预建表会让 `migrate` 失败。此时仍在新版本
+   对外服务之前。production deploy workflow 之后再次执行 `migrate` 会因版本已记录而跳过。
+5. 执行
+   `internal/common/migrations/manual/player_events_import_20261207.sql`：
+
+   ```bash
+   mysql -h <host> -u <user> -p <database> < player_events_import_20261207.sql
+   ```
+
+   - 由 2026-12-07 的 `gomc2` dump 在本地生成，已包含 `instances` 生命周期切分与
+     `yasnoi → Yasnoiu`（`dd9dc794-cfcd-42d5-98c5-477eaa857e8f`）映射；
+   - 438 行：219 login / 219 logout，8 个 UUID；`created_at` 取 `occurred_at`；
+   - 只做 `INSERT IGNORE`，不经过 `playerevents.Record`，不会触发群播报；
+   - 幂等：唯一键 `(uuid, event_type, occurred_at)`，重复执行不新增行；
+   - 若 dump 之后白名单或样本还有本次以外的变化，必须重新生成，不能直接使用该文件。
+6. 导入后核对（正常结果为空集，总数应为 438）：
+
+   ```sql
+   SELECT COUNT(*) FROM player_events;  -- 438
+
+   SELECT uuid, SUM(event_type = 'login') AS logins, SUM(event_type = 'logout') AS logouts
+   FROM player_events GROUP BY uuid HAVING logins <> logouts;
+
+   SELECT uuid, login_at, logout_at
+   FROM (
+     SELECT uuid, occurred_at AS login_at, event_type,
+            LEAD(occurred_at) OVER (PARTITION BY uuid ORDER BY occurred_at, id) AS logout_at,
+            LEAD(event_type) OVER (PARTITION BY uuid ORDER BY occurred_at, id) AS next_type
+     FROM player_events
+   ) seq
+   WHERE event_type = 'login' AND next_type = 'logout'
+     AND logout_at > login_at + INTERVAL 24 HOUR;
+   ```
+
+   每个 UUID 的事件数应为：`ec2727f1…` 192、`8bdfbbd2…` 168、`5c94fc15…` 36、
+   `1d3e9233…` 20、`2da21d0b…` 10、`f275f045…` 4、`dd9dc794…` 4、`3dae263f…` 4。
+7. 部署并启动新版本。无需为了导入再重启：数据按请求读取，唯一缓存是排行榜的 30 秒结果缓存；
+   导入只写数据库，幂等，重启也不会重复写入。
+
 ## 版本与基线
 
 已应用的版本记录在 `schema_migrations` 表。正常升级时，golang-migrate 会按版本号从小到大执行尚未应用的迁移。
@@ -174,6 +225,7 @@ internal/common/migrations/
 | `..._task_output_lines` | 任务输出按行分表 |
 | `..._task_error_longtext` | 任务错误信息改为 longtext |
 | `..._add_login_records` | 登录记录表（最近登录时间由此派生） |
+| `..._add_player_events` | 玩家登录/登出事件表（插件上报，按 `(uuid, event_type, occurred_at)` 幂等） |
 
 ## 常见操作
 

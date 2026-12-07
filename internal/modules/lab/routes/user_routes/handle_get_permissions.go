@@ -93,7 +93,7 @@ func HandleGetPermissions(c *gin.Context) (any, error) {
 		CanWatchInstanceStatus: checkEnforce(role, "/lab-v1/state/snapshot/instance-status", "GET"),
 
 		// 采样数据
-		CanViewPlayerHistory:  checkEnforce(role, "/lab-v1/samples/player-list-history", "GET"),
+		CanViewPlayerHistory:  checkEnforce(role, "/lab-v1/samples/player-count-realtime-history", "GET"),
 		CanViewBalanceHistory: checkEnforce(role, "/lab-v1/samples/account-balance-history", "GET"),
 
 		// 白名单

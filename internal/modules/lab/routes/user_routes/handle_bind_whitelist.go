@@ -13,13 +13,30 @@ import (
 	"gorm.io/gorm"
 )
 
+// resolvePlayerUUID 是绑定时的 Mojang 解析入口，测试可替换。
+var resolvePlayerUUID = whitelist.ResolveUUID
+
 type bindWhitelistRequest struct {
 	Name string `json:"name" binding:"required"`
 }
 
-// HandleBindWhitelist 按游戏名在白名单表中查找启用条目并绑定到当前用户。
+// HandleBindWhitelist 把当前用户的游戏名解析为 UUID，再按 UUID 在白名单表中
+// 查找启用条目并绑定。表里的 name 是会过期的快照，不参与身份解析。
 func HandleBindWhitelist(req bindWhitelistRequest, c *gin.Context) (any, error) {
-	entry, err := whitelist.FindActiveByName(req.Name)
+	name, ok := whitelist.NormalizeName(req.Name)
+	if !ok {
+		return nil, h.HttpError(http.StatusBadRequest, whitelist.ErrInvalidName.Error())
+	}
+
+	gameUUID, _, err := resolvePlayerUUID(c.Request.Context(), name)
+	if err != nil {
+		if errors.Is(err, whitelist.ErrPlayerNotFound) {
+			return nil, h.HttpError(http.StatusNotFound, "该玩家不存在")
+		}
+		return nil, h.HttpError(http.StatusBadGateway, "查询玩家信息失败，请稍后重试")
+	}
+
+	entry, err := whitelist.FindActiveByUUID(gameUUID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, h.HttpError(http.StatusNotFound, "该玩家不在白名单中")

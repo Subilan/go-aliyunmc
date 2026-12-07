@@ -83,18 +83,18 @@ server_started = "服务器已开启~"
 `idle_countdown_sec`。负数、超过 7 天或不小于 `idle_countdown_sec` 都视为配置不合理，启动时会输出
 warning 并跳过该提醒，不影响倒计时与归档流程。
 
-玩家进出播报由 `[monitors.player_presence]` 控制，复用 `[samplers.player_count]` 的 GameSpy query
-采样，不额外发起请求：
+玩家进出播报由插件上报的 `player_events` 驱动，不再依赖 GameSpy query 采样。监控按窗口合并净变化：
+同一窗口内的多个玩家合并成一条消息，同一玩家在同一窗口内既加入又离开不播报；`occurred_at` 早于
+5 分钟的事件视为插件延迟重试，不播报；重复上报的同一事件也不会重复播报。
+
+需要 `[monitors.player_presence] enabled = true`，且插件已接入
+`POST /plugin-v1/player-events`（见 [插件接口](/plugin-api)）：
 
 ```toml
 [monitors.player_presence]
 enabled = true
 batch_sec = 10
 ```
-
-监控按窗口比较在线集合的净变化，同一窗口内的多个玩家合并成一条消息；窗口内加入又离开不会播报。
-后端启动、采样断档超过阈值、服务器离线或停服时会重建基线，不播报这些变化。该功能要求服务器开启
-`enable-query=true`。
 
 例如在消息里带上地址：
 

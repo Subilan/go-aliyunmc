@@ -102,15 +102,18 @@ func TestAddRenamesExistingUUID(t *testing.T) {
 	}
 }
 
-func TestAddRejectsNameTakenByAnotherUUID(t *testing.T) {
+// 名称只是会过期的快照：两个 UUID 可以共用同一个名称，身份只由 UUID 决定。
+func TestAddAllowsDuplicateNames(t *testing.T) {
 	resetTables(t)
 
 	mustAdd(t, "Alice", uuidA)
+	entry := mustAdd(t, "Alice", uuidB)
 
-	otherUUID := uuidB
-	_, err := Add(context.Background(), "Alice", &otherUUID)
-	if !errors.Is(err, ErrNameTaken) {
-		t.Fatalf("err = %v, want ErrNameTaken", err)
+	if entry.UUID != uuidB || entry.Name != "Alice" {
+		t.Fatalf("条目不符合预期: %+v", entry)
+	}
+	if got := countEntries(t); got != 2 {
+		t.Fatalf("不同 UUID 使用相同名称应插入两行，行数 = %d", got)
 	}
 }
 
@@ -216,11 +219,11 @@ func TestNameMapIncludesInactive(t *testing.T) {
 		t.Fatalf("启用条目不符合预期: %+v", active)
 	}
 
-	if _, err := FindActiveByName("alice"); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("停用条目不应被名称命中，实际 %v", err)
+	if _, err := FindActiveByUUID(uuidA); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("停用条目不应被 UUID 命中，实际 %v", err)
 	}
-	if entry, err := FindActiveByName("bob"); err != nil || entry.UUID != uuidB {
-		t.Fatalf("名称比较应大小写不敏感，entry=%+v err=%v", entry, err)
+	if entry, err := FindActiveByUUID(uuidB); err != nil || entry.UUID != uuidB {
+		t.Fatalf("启用条目应被 UUID 命中，entry=%+v err=%v", entry, err)
 	}
 }
 

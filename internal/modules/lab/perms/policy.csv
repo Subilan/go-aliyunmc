@@ -6,6 +6,7 @@ p, basic, /lab-v1/user/change-password, POST
 p, basic, /lab-v1/user, DELETE
 p, basic, /lab-v1/user/whitelist/bind, POST
 p, basic, /lab-v1/user/whitelist/unbind, POST
+p, basic, /lab-v1/user/whitelist/refresh-name, POST
 p, basic, /lab-v1/user/preferences, GET
 p, basic, /lab-v1/user/preferences, PUT
 p, basic, /lab-v1/user/forum-account, GET
@@ -38,10 +39,10 @@ p, operator, /lab-v1/monitor/auto-archive-idle/reset, POST
 p, basic, /lab-v1/instance/candidates, GET
 p, basic, /lab-v1/instance/active, GET
 p, basic, /lab-v1/instance/best-candidate, GET
-p, basic, /lab-v1/samples/player-list-history, GET
+p, basic, /lab-v1/samples/player-count-realtime-history, GET
+p, basic, /lab-v1/samples/player-count-history, GET
 p, basic, /lab-v1/samples/account-balance-history, GET
 p, basic, /lab-v1/samples/account-balance-stats, GET
-p, basic, /lab-v1/samples/player-online-ranges, GET
 p, basic, /lab-v1/server/query, GET
 p, basic, /lab-v1/changelogs, GET
 p, basic, /lab-v1/changelog/:id/like, POST

@@ -10,6 +10,13 @@ type Monitors struct {
 	Backup           MonitorsBackup           `toml:"backup"`
 	SpotInterruption MonitorsSpotInterruption `toml:"spot_interruption"`
 	BestEcsCandidate MonitorsBestEcsCandidate `toml:"best_ecs_candidate"`
+	WhitelistNames   MonitorsWhitelistNames   `toml:"whitelist_names"`
+}
+
+// MonitorsWhitelistNames 对应 [monitors.whitelist_names]。
+type MonitorsWhitelistNames struct {
+	Enabled       bool `toml:"enabled" default:"true" comment:"是否启用白名单名称定时刷新；通过 Mojang 按 UUID 获取当前名称"`
+	IntervalHours int  `toml:"interval_hours" default:"6" validate:"min=1" comment:"全量刷新间隔（小时）"`
 }
 
 // MonitorsPlayerPresence 对应 [monitors.player_presence]。

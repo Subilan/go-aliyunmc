@@ -110,7 +110,6 @@ func TestLoadAppliesDefaults(t *testing.T) {
 		{"tasks.deploy.vars.java_version", cfg.Tasks.Deploy.Vars.JavaVersion, 21},
 		{"tasks.backup.timeout_sec", cfg.Tasks.Backup.TimeoutSec, 1800},
 		{"tasks.archive.timeout_sec", cfg.Tasks.Archive.TimeoutSec, 600},
-		{"samplers.player_count.max_data_points", cfg.Samplers.PlayerCount.MaxDataPoints, 100},
 		{"samplers.balance.sample_interval_sec", cfg.Samplers.Balance.SampleIntervalSec, 300},
 		{"samplers.system_metrics.sample_interval_sec", cfg.Samplers.SystemMetrics.SampleIntervalSec, 60},
 	} {
