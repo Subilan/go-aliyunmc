@@ -25,7 +25,7 @@ func withMojangURL(t *testing.T, target *string, serverURL string) {
 	t.Cleanup(func() { *target = original })
 }
 
-// 未提供 UUID 时按名称解析，并使用 Mojang 返回的当前名称而不是请求里的名称。
+// 按名称解析，并使用 Mojang 返回的当前名称而不是请求里的名称。
 func TestAddUsesMojangCanonicalName(t *testing.T) {
 	resetTables(t)
 
@@ -40,7 +40,7 @@ func TestAddUsesMojangCanonicalName(t *testing.T) {
 
 	withMojangURL(t, &mojangProfileURL, server.URL+"/")
 
-	entry, err := Add(context.Background(), "alice", nil)
+	entry, err := Add(context.Background(), "alice")
 	if err != nil {
 		t.Fatalf("添加失败: %v", err)
 	}
@@ -52,11 +52,42 @@ func TestAddUsesMojangCanonicalName(t *testing.T) {
 	}
 }
 
+// 同一 UUID 再次添加时更新名称并保持单行，不重复插入。
+func TestAddUpdatesExistingUUID(t *testing.T) {
+	resetTables(t)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.TrimPrefix(r.URL.Path, "/") == "alice" {
+			_, _ = w.Write([]byte(`{"id":"11111111111111111111111111111111","name":"Alice"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"11111111111111111111111111111111","name":"Alicia"}`))
+	}))
+	defer server.Close()
+
+	withMojangURL(t, &mojangProfileURL, server.URL+"/")
+
+	if _, err := Add(context.Background(), "alice"); err != nil {
+		t.Fatalf("第一次添加失败: %v", err)
+	}
+	entry, err := Add(context.Background(), "alicia")
+	if err != nil {
+		t.Fatalf("第二次添加失败: %v", err)
+	}
+	if entry.UUID != uuidA || entry.Name != "Alicia" || !entry.Active {
+		t.Fatalf("改名结果不符合预期: %+v", entry)
+	}
+	if got := countEntries(t); got != 1 {
+		t.Fatalf("同 UUID 应更新而非插入，行数 = %d", got)
+	}
+}
+
 func TestFindActiveByUUID(t *testing.T) {
 	resetTables(t)
 
-	mustAdd(t, "Alice", uuidA)
-	mustAdd(t, "Bob", uuidB)
+	seedEntry(t, "Alice", uuidA)
+	seedEntry(t, "Bob", uuidB)
 	if err := Deactivate(uuidB); err != nil {
 		t.Fatalf("停用失败: %v", err)
 	}
@@ -125,10 +156,10 @@ func TestResolveName(t *testing.T) {
 func TestRefreshNames(t *testing.T) {
 	resetTables(t)
 
-	mustAdd(t, "OldA", uuidA)
-	mustAdd(t, "OldB", uuidB)
-	mustAdd(t, "OldC", uuidC)
-	mustAdd(t, "OldD", uuidD)
+	seedEntry(t, "OldA", uuidA)
+	seedEntry(t, "OldB", uuidB)
+	seedEntry(t, "OldC", uuidC)
+	seedEntry(t, "OldD", uuidD)
 
 	resolved := map[string]string{
 		uuidA: "NewA",       // 变化，应更新

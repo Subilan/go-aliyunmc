@@ -42,12 +42,13 @@ func resetTables(t *testing.T) {
 	}
 }
 
-func mustAdd(t *testing.T, name, uuid string) *labmodels.WhitelistEntry {
+// seedEntry 直接写入白名单行，避免测试依赖 Mojang。
+func seedEntry(t *testing.T, name, uuid string) *labmodels.WhitelistEntry {
 	t.Helper()
 
-	entry, err := Add(context.Background(), name, &uuid)
-	if err != nil {
-		t.Fatalf("添加 %s 失败: %v", name, err)
+	entry := &labmodels.WhitelistEntry{UUID: uuid, Name: name, Active: true}
+	if err := store.DB.Create(entry).Error; err != nil {
+		t.Fatalf("写入白名单 %s 失败: %v", name, err)
 	}
 	return entry
 }
@@ -62,80 +63,52 @@ func countEntries(t *testing.T) int64 {
 	return count
 }
 
-func TestAddWithExplicitUUID(t *testing.T) {
+func TestAddRejectsInvalidName(t *testing.T) {
 	resetTables(t)
 
-	entry := mustAdd(t, "Alice", uuidA)
-	if entry.UUID != uuidA {
-		t.Fatalf("UUID = %q, want %q", entry.UUID, uuidA)
-	}
-	if entry.Name != "Alice" || !entry.Active {
-		t.Fatalf("条目不符合预期: %+v", entry)
-	}
-	if entry.ID == 0 || entry.CreatedAt.IsZero() {
-		t.Fatalf("条目缺少 ID 或创建时间: %+v", entry)
-	}
-
-	// 无连字符的 UUID 应被规范化为小写虚线格式。
-	resetTables(t)
-	plain := "33333333333333333333333333333333"
-	entry, err := Add(context.Background(), "Bob", &plain)
-	if err != nil {
-		t.Fatalf("添加 Bob 失败: %v", err)
-	}
-	if entry.UUID != "33333333-3333-3333-3333-333333333333" {
-		t.Fatalf("UUID 未规范化: %q", entry.UUID)
-	}
-}
-
-func TestAddRenamesExistingUUID(t *testing.T) {
-	resetTables(t)
-
-	mustAdd(t, "Alice", uuidA)
-	entry := mustAdd(t, "Alicia", uuidA)
-
-	if entry.Name != "Alicia" || entry.UUID != uuidA || !entry.Active {
-		t.Fatalf("改名结果不符合预期: %+v", entry)
-	}
-	if got := countEntries(t); got != 1 {
-		t.Fatalf("同 UUID 改名应更新而非插入，行数 = %d", got)
-	}
-}
-
-// 名称只是会过期的快照：两个 UUID 可以共用同一个名称，身份只由 UUID 决定。
-func TestAddAllowsDuplicateNames(t *testing.T) {
-	resetTables(t)
-
-	mustAdd(t, "Alice", uuidA)
-	entry := mustAdd(t, "Alice", uuidB)
-
-	if entry.UUID != uuidB || entry.Name != "Alice" {
-		t.Fatalf("条目不符合预期: %+v", entry)
-	}
-	if got := countEntries(t); got != 2 {
-		t.Fatalf("不同 UUID 使用相同名称应插入两行，行数 = %d", got)
-	}
-}
-
-func TestAddRejectsInvalidNameAndUUID(t *testing.T) {
-	resetTables(t)
-
-	nameUUID := uuidA
-	if _, err := Add(context.Background(), "bad name", &nameUUID); !errors.Is(err, ErrInvalidName) {
+	if _, err := Add(context.Background(), "bad name"); !errors.Is(err, ErrInvalidName) {
 		t.Fatalf("err = %v, want ErrInvalidName", err)
 	}
+}
 
-	badUUID := "not-a-uuid"
-	if _, err := Add(context.Background(), "Alice", &badUUID); !errors.Is(err, ErrInvalidUUID) {
-		t.Fatalf("err = %v, want ErrInvalidUUID", err)
+func TestActivateReenablesEntry(t *testing.T) {
+	resetTables(t)
+
+	seedEntry(t, "Alice", uuidA)
+	if err := Deactivate(uuidA); err != nil {
+		t.Fatalf("停用失败: %v", err)
+	}
+
+	entry, err := Activate(uuidA)
+	if err != nil {
+		t.Fatalf("启用失败: %v", err)
+	}
+	if !entry.Active || entry.UUID != uuidA || entry.Name != "Alice" {
+		t.Fatalf("启用结果不符合预期: %+v", entry)
+	}
+
+	reloaded, err := FindActiveByUUID(uuidA)
+	if err != nil || reloaded.UUID != uuidA {
+		t.Fatalf("启用后应可被 FindActiveByUUID 命中: entry=%+v err=%v", reloaded, err)
+	}
+}
+
+func TestActivateUnknownUUID(t *testing.T) {
+	resetTables(t)
+
+	if _, err := Activate(uuidA); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("未知 UUID 返回 %v，want ErrRecordNotFound", err)
+	}
+	if _, err := Activate("not-a-uuid"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("非法 UUID 返回 %v，want ErrRecordNotFound", err)
 	}
 }
 
 func TestDeactivateClearsUserBinding(t *testing.T) {
 	resetTables(t)
 
-	mustAdd(t, "Alice", uuidA)
-	mustAdd(t, "Bob", uuidB)
+	seedEntry(t, "Alice", uuidA)
+	seedEntry(t, "Bob", uuidB)
 
 	bindUUID := uuidA
 	bound := models.User{Username: "bound_user", PasswordHash: "x", WhitelistUUID: &bindUUID}
@@ -168,7 +141,7 @@ func TestDeactivateClearsUserBinding(t *testing.T) {
 func TestDeactivateLastEntryIsAllowed(t *testing.T) {
 	resetTables(t)
 
-	mustAdd(t, "Alice", uuidA)
+	seedEntry(t, "Alice", uuidA)
 
 	if err := Deactivate(uuidA); err != nil {
 		t.Fatalf("停用最后一条失败: %v", err)
@@ -190,8 +163,8 @@ func TestDeactivateLastEntryIsAllowed(t *testing.T) {
 func TestNameMapIncludesInactive(t *testing.T) {
 	resetTables(t)
 
-	mustAdd(t, "Alice", uuidA)
-	mustAdd(t, "Bob", uuidB)
+	seedEntry(t, "Alice", uuidA)
+	seedEntry(t, "Bob", uuidB)
 	if err := Deactivate(uuidA); err != nil {
 		t.Fatalf("停用失败: %v", err)
 	}
@@ -230,8 +203,8 @@ func TestNameMapIncludesInactive(t *testing.T) {
 func TestListFiltersAndBinding(t *testing.T) {
 	resetTables(t)
 
-	mustAdd(t, "Alice", uuidA)
-	mustAdd(t, "Bob", uuidB)
+	seedEntry(t, "Alice", uuidA)
+	seedEntry(t, "Bob", uuidB)
 	if err := Deactivate(uuidB); err != nil {
 		t.Fatalf("停用失败: %v", err)
 	}
@@ -274,7 +247,7 @@ func TestListFiltersAndBinding(t *testing.T) {
 // name 列是不区分大小写的排序规则：仅大小写变化的改名也必须落库并计入刷新数。
 func TestRenameIgnoresCaseInsensitiveCollation(t *testing.T) {
 	resetTables(t)
-	mustAdd(t, "Alice", uuidA)
+	seedEntry(t, "Alice", uuidA)
 
 	if err := UpdateName(context.Background(), uuidA, "ALICE"); err != nil {
 		t.Fatalf("改名失败: %v", err)

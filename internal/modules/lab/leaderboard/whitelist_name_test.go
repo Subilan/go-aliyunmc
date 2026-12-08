@@ -1,7 +1,6 @@
 package leaderboard
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/common/testutil"
+	labmodels "github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 )
 
@@ -45,10 +45,14 @@ func TestLeaderboardKeepsDeactivatedPlayerName(t *testing.T) {
 	}
 
 	// 两个条目，保证停用其中一个不会触发最后一条保护。
-	if _, err := whitelist.Add(context.Background(), "RetiredPlayer", &retiredUUID); err != nil {
+	if err := store.DB.Create(&labmodels.WhitelistEntry{
+		UUID: retiredUUID, Name: "RetiredPlayer", Active: true,
+	}).Error; err != nil {
 		t.Fatalf("添加白名单失败: %v", err)
 	}
-	if _, err := whitelist.Add(context.Background(), "StayerPlayer", &stayerUUID); err != nil {
+	if err := store.DB.Create(&labmodels.WhitelistEntry{
+		UUID: stayerUUID, Name: "StayerPlayer", Active: true,
+	}).Error; err != nil {
 		t.Fatalf("添加白名单失败: %v", err)
 	}
 

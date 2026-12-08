@@ -20,6 +20,7 @@ func Bind(engine *gin.RouterGroup) {
 	{
 		group.GET("/whitelist", h.Q(HandleList))
 		group.POST("/whitelist", h.B(HandleAdd))
+		group.POST("/whitelist/:uuid/enable", h.G(HandleActivate))
 		group.DELETE("/whitelist/:uuid", h.G(HandleDeactivate))
 	}
 }
@@ -52,13 +53,24 @@ func HandleList(q listQuery, c *gin.Context) (any, error) {
 }
 
 type addRequest struct {
-	Name string  `json:"name" binding:"required"`
-	UUID *string `json:"uuid"`
+	Name string `json:"name" binding:"required"`
 }
 
-// HandleAdd 新增或重新启用一个白名单条目。不提供 uuid 时按名称向 Mojang 解析。
+// addWhitelist 是测试替换点，生产固定为 whitelist.Add。
+var addWhitelist = whitelist.Add
+
+// HandleAdd 新增或重新启用一个白名单条目。UUID 由服务端按名称向 Mojang 解析。
 func HandleAdd(req addRequest, c *gin.Context) (any, error) {
-	entry, err := whitelist.Add(c.Request.Context(), req.Name, req.UUID)
+	entry, err := addWhitelist(c.Request.Context(), req.Name)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return entry, nil
+}
+
+// HandleActivate 按 UUID 重新启用一个已停用的白名单条目。
+func HandleActivate(c *gin.Context) (any, error) {
+	entry, err := whitelist.Activate(c.Param("uuid"))
 	if err != nil {
 		return nil, mapError(err)
 	}

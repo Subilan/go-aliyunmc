@@ -40,9 +40,7 @@ func TestHandleBindWhitelistResolvesUUID(t *testing.T) {
 		"%08x-1111-4111-8111-%012x", suffix&0xffffffff, suffix&0xffffffffffff,
 	)
 
-	if _, err := whitelist.Add(context.Background(), staleName, &gameUUID); err != nil {
-		t.Fatalf("添加白名单失败: %v", err)
-	}
+	createWhitelistEntry(t, gameUUID, staleName)
 
 	stubResolvePlayerUUID(t, func(_ context.Context, name string) (string, string, error) {
 		switch name {

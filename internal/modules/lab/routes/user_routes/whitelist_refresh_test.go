@@ -13,6 +13,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/perm_util"
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
+	labmodels "github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 )
 
@@ -23,6 +24,16 @@ func stubResolvePlayerName(t *testing.T, fn func(context.Context, string) (strin
 	original := resolvePlayerName
 	resolvePlayerName = fn
 	t.Cleanup(func() { resolvePlayerName = original })
+}
+
+// createWhitelistEntry 直接写入白名单行，避免测试依赖 Mojang。
+func createWhitelistEntry(t *testing.T, uuid, name string) {
+	t.Helper()
+
+	entry := labmodels.WhitelistEntry{UUID: uuid, Name: name, Active: true}
+	if err := store.DB.Create(&entry).Error; err != nil {
+		t.Fatalf("添加白名单失败: %v", err)
+	}
 }
 
 func refreshName(t *testing.T, handler http.Handler, cookie *http.Cookie) *httptest.ResponseRecorder {
@@ -68,12 +79,8 @@ func TestHandleRefreshWhitelistNameUpdatesOwnEntry(t *testing.T) {
 	boundUUID := fmt.Sprintf("%08x-2222-4222-8222-%012x", suffix&0xffffffff, suffix&0xffffffffffff)
 	otherUUID := fmt.Sprintf("%08x-3333-4333-8333-%012x", suffix&0xffffffff, suffix&0xffffffffffff)
 
-	if _, err := whitelist.Add(context.Background(), fmt.Sprintf("old%07d", suffix%10_000_000), &boundUUID); err != nil {
-		t.Fatalf("添加白名单失败: %v", err)
-	}
-	if _, err := whitelist.Add(context.Background(), fmt.Sprintf("oth%07d", suffix%10_000_000), &otherUUID); err != nil {
-		t.Fatalf("添加白名单失败: %v", err)
-	}
+	createWhitelistEntry(t, boundUUID, fmt.Sprintf("old%07d", suffix%10_000_000))
+	createWhitelistEntry(t, otherUUID, fmt.Sprintf("oth%07d", suffix%10_000_000))
 	otherName := whitelistName(t, otherUUID)
 
 	user := createUserWithRole(t, fmt.Sprintf("refresh_bound_%d", suffix), perm_util.RoleBasic)
@@ -121,9 +128,7 @@ func TestHandleRefreshWhitelistNamePlayerNotFound(t *testing.T) {
 
 	boundUUID := fmt.Sprintf("%08x-4444-4444-8444-%012x", suffix&0xffffffff, suffix&0xffffffffffff)
 	oldName := fmt.Sprintf("keep%07d", suffix%10_000_000)
-	if _, err := whitelist.Add(context.Background(), oldName, &boundUUID); err != nil {
-		t.Fatalf("添加白名单失败: %v", err)
-	}
+	createWhitelistEntry(t, boundUUID, oldName)
 
 	user := createUserWithRole(t, fmt.Sprintf("refresh_missing_%d", suffix), perm_util.RoleBasic)
 	user.WhitelistUUID = &boundUUID
@@ -158,9 +163,7 @@ func TestHandleRefreshWhitelistNameInactiveEntry(t *testing.T) {
 	suffix := time.Now().UnixNano()
 
 	boundUUID := fmt.Sprintf("%08x-5555-4555-8555-%012x", suffix&0xffffffff, suffix&0xffffffffffff)
-	if _, err := whitelist.Add(context.Background(), fmt.Sprintf("ina%07d", suffix%10_000_000), &boundUUID); err != nil {
-		t.Fatalf("添加白名单失败: %v", err)
-	}
+	createWhitelistEntry(t, boundUUID, fmt.Sprintf("ina%07d", suffix%10_000_000))
 
 	user := createUserWithRole(t, fmt.Sprintf("refresh_inactive_%d", suffix), perm_util.RoleBasic)
 	user.WhitelistUUID = &boundUUID

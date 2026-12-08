@@ -131,37 +131,24 @@ func List(q ListQuery) ([]ListedEntry, int64, error) {
 	return items, total, nil
 }
 
-// Add 新增或重新启用一个白名单条目。uuid 为 nil 时按名称向 Mojang 解析，
-// 存储其返回的当前名称；否则存调用方传入的名称，不额外请求 Mojang，名称由
-// 玩家事件与定时刷新后续修正。名称不唯一：改名后旧名可能被其他账号占用。
-func Add(ctx context.Context, name string, uuid *string) (*labmodels.WhitelistEntry, error) {
-	playerUUID := ""
-	if uuid != nil {
-		normalized, ok := NormalizeUUID(*uuid)
-		if !ok {
-			return nil, ErrInvalidUUID
-		}
-		playerUUID = normalized
-	}
-
+// Add 按游戏名向 Mojang 解析 UUID，并以 Mojang 返回的规范名称新增或重新
+// 启用条目。名称不唯一：改名后旧名可能被其他账号占用。
+func Add(ctx context.Context, name string) (*labmodels.WhitelistEntry, error) {
 	storedName, ok := NormalizeName(name)
 	if !ok {
 		return nil, ErrInvalidName
 	}
 
-	if uuid == nil {
-		resolved, canonicalName, err := ResolveUUID(ctx, storedName)
-		if err != nil {
-			return nil, err
-		}
-		playerUUID = resolved
-		if storedName, ok = NormalizeName(canonicalName); !ok {
-			return nil, ErrInvalidName
-		}
+	playerUUID, canonicalName, err := ResolveUUID(ctx, storedName)
+	if err != nil {
+		return nil, err
+	}
+	if storedName, ok = NormalizeName(canonicalName); !ok {
+		return nil, ErrInvalidName
 	}
 
 	entry := &labmodels.WhitelistEntry{}
-	err := store.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = store.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("uuid = ?", playerUUID).
 			Take(entry).Error
@@ -178,6 +165,33 @@ func Add(ctx context.Context, name string, uuid *string) (*labmodels.WhitelistEn
 		default:
 			return err
 		}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return entry, nil
+}
+
+// Activate 按 UUID 重新启用一个白名单条目。UUID 不合法或不存在时返回
+// gorm.ErrRecordNotFound。名称保持不变，由定时刷新兜底修正。
+func Activate(uuid string) (*labmodels.WhitelistEntry, error) {
+	normalized, ok := NormalizeUUID(uuid)
+	if !ok {
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	entry := &labmodels.WhitelistEntry{}
+	err := store.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("uuid = ?", normalized).
+			Take(entry).Error; err != nil {
+			return err
+		}
+		if entry.Active {
+			return nil
+		}
+		return tx.Model(entry).Update("active", true).Error
 	})
 	if err != nil {
 		return nil, err
