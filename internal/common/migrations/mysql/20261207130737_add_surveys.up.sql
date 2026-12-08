@@ -10,6 +10,7 @@ CREATE TABLE `surveys` (
   `visibility` varchar(16) NOT NULL DEFAULT 'site',
   `max_submissions` bigint NOT NULL DEFAULT 1,
   `enabled` bool NOT NULL,
+  `skin` varchar(16) NOT NULL DEFAULT 'heroui',
   `public_token` varchar(32) NOT NULL,
   `created_by` bigint unsigned NOT NULL,
   PRIMARY KEY (`id`),

@@ -19,6 +19,7 @@ type FillView struct {
 	Title                string                     `json:"title"`
 	Description          string                     `json:"description"`
 	Version              int                        `json:"version"`
+	Skin                 labmodels.SurveySkin       `json:"skin"`
 	Questions            []labmodels.SurveyQuestion `json:"questions"`
 	MaxSubmissions       int                        `json:"max_submissions"`
 	SubmissionsUsed      int                        `json:"submissions_used"`
@@ -134,6 +135,7 @@ func buildFillView(s *labmodels.Survey, version *labmodels.SurveyVersion, questi
 		Title:                version.Title,
 		Description:          version.Description,
 		Version:              version.Version,
+		Skin:                 s.Skin,
 		Questions:            questions,
 		MaxSubmissions:       s.MaxSubmissions,
 		SubmissionsUsed:      int(used),

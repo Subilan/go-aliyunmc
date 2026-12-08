@@ -28,6 +28,7 @@ type CreateInput struct {
 	Visibility     string
 	MaxSubmissions *int
 	Enabled        *bool
+	Skin           string
 	Questions      []labmodels.SurveyQuestion
 	CreatedBy      uint
 }
@@ -40,6 +41,7 @@ type UpdateInput struct {
 	Visibility     *string
 	MaxSubmissions *int
 	Enabled        *bool
+	Skin           *string
 	Questions      *[]labmodels.SurveyQuestion
 }
 
@@ -53,6 +55,7 @@ type Detail struct {
 	Visibility     labmodels.SurveyVisibility `json:"visibility"`
 	MaxSubmissions int                        `json:"max_submissions"`
 	Enabled        bool                       `json:"enabled"`
+	Skin           labmodels.SurveySkin       `json:"skin"`
 	PublicToken    string                     `json:"public_token"`
 	Questions      []labmodels.SurveyQuestion `json:"questions"`
 	CreatedAt      time.Time                  `json:"created_at"`
@@ -68,6 +71,7 @@ type Listed struct {
 	Visibility      labmodels.SurveyVisibility `json:"visibility"`
 	MaxSubmissions  int                        `json:"max_submissions"`
 	Enabled         bool                       `json:"enabled"`
+	Skin            labmodels.SurveySkin       `json:"skin"`
 	PublicToken     string                     `json:"public_token"`
 	SubmissionCount int64                      `json:"submission_count"`
 	CreatedAt       time.Time                  `json:"created_at"`
@@ -107,6 +111,23 @@ func normalizeVisibility(raw string, fallback bool) (labmodels.SurveyVisibility,
 		return "", h.HttpError(http.StatusBadRequest, "可见性必须是 site 或 public")
 	}
 	return visibility, nil
+}
+
+// normalizeSkin 校验填写页皮肤；空字符串在创建时回落 heroui，更新时为非法。
+func normalizeSkin(raw string, fallback bool) (labmodels.SurveySkin, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		if fallback {
+			return labmodels.SurveySkinHeroui, nil
+		}
+		return "", h.HttpError(http.StatusBadRequest, "皮肤不能为空")
+	}
+
+	skin := labmodels.SurveySkin(trimmed)
+	if !skin.IsValid() {
+		return "", h.HttpError(http.StatusBadRequest, "皮肤必须是 heroui 或 glass")
+	}
+	return skin, nil
 }
 
 // normalizeLimit 收敛分页大小。
@@ -154,6 +175,10 @@ func Create(in CreateInput) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
+	skin, err := normalizeSkin(in.Skin, true)
+	if err != nil {
+		return Detail{}, err
+	}
 	maxSubmissions := 1
 	if in.MaxSubmissions != nil {
 		maxSubmissions = *in.MaxSubmissions
@@ -183,6 +208,7 @@ func Create(in CreateInput) (Detail, error) {
 			Visibility:     visibility,
 			MaxSubmissions: maxSubmissions,
 			Enabled:        enabled,
+			Skin:           skin,
 			PublicToken:    token,
 			CreatedBy:      in.CreatedBy,
 		}
@@ -214,6 +240,7 @@ func Create(in CreateInput) (Detail, error) {
 			Visibility:     visibility,
 			MaxSubmissions: maxSubmissions,
 			Enabled:        s.Enabled,
+			Skin:           skin,
 			PublicToken:    s.PublicToken,
 			Questions:      questions,
 			CreatedAt:      s.CreatedAt,
@@ -231,7 +258,7 @@ func Create(in CreateInput) (Detail, error) {
 // Update 更新问卷。内容字段产生新版本，设置字段只更新 surveys 行。
 func Update(id uint, in UpdateInput) (Detail, error) {
 	if in.Title == nil && in.Description == nil && in.Visibility == nil &&
-		in.MaxSubmissions == nil && in.Enabled == nil && in.Questions == nil {
+		in.MaxSubmissions == nil && in.Enabled == nil && in.Skin == nil && in.Questions == nil {
 		return Detail{}, h.HttpError(http.StatusBadRequest, "没有需要修改的字段")
 	}
 	if in.MaxSubmissions != nil && *in.MaxSubmissions < 1 {
@@ -244,6 +271,14 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 			return Detail{}, err
 		}
 		visibility = normalized
+	}
+	var skin labmodels.SurveySkin
+	if in.Skin != nil {
+		normalized, err := normalizeSkin(*in.Skin, false)
+		if err != nil {
+			return Detail{}, err
+		}
+		skin = normalized
 	}
 
 	var detail Detail
@@ -315,6 +350,9 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 		if in.Enabled != nil {
 			s.Enabled = *in.Enabled
 		}
+		if in.Skin != nil {
+			s.Skin = skin
+		}
 		if err := tx.Save(&s).Error; err != nil {
 			return err
 		}
@@ -349,6 +387,7 @@ func buildDetail(s *labmodels.Survey, version *labmodels.SurveyVersion) (Detail,
 		Visibility:     s.Visibility,
 		MaxSubmissions: s.MaxSubmissions,
 		Enabled:        s.Enabled,
+		Skin:           s.Skin,
 		PublicToken:    s.PublicToken,
 		Questions:      questions,
 		CreatedAt:      s.CreatedAt,
@@ -446,6 +485,7 @@ func List(q ListQuery) ([]Listed, int64, error) {
 			Visibility:      s.Visibility,
 			MaxSubmissions:  s.MaxSubmissions,
 			Enabled:         s.Enabled,
+			Skin:            s.Skin,
 			PublicToken:     s.PublicToken,
 			SubmissionCount: countBySurvey[s.ID],
 			CreatedAt:       s.CreatedAt,

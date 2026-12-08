@@ -157,6 +157,7 @@ type detailJSON struct {
 	Visibility     string         `json:"visibility"`
 	MaxSubmissions int            `json:"max_submissions"`
 	Enabled        bool           `json:"enabled"`
+	Skin           string         `json:"skin"`
 	PublicToken    string         `json:"public_token"`
 	Questions      []questionJSON `json:"questions"`
 }
@@ -166,6 +167,7 @@ type fillJSON struct {
 	Title          string         `json:"title"`
 	Description    string         `json:"description"`
 	Version        int            `json:"version"`
+	Skin           string         `json:"skin"`
 	Questions      []questionJSON `json:"questions"`
 	MaxSubmissions int            `json:"max_submissions"`
 	Used           int            `json:"submissions_used"`
@@ -246,6 +248,7 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 		"description":     "请如实填写",
 		"visibility":      "public",
 		"max_submissions": 1,
+		"skin":            "glass",
 		"questions":       questions,
 	})
 
@@ -254,6 +257,9 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	}
 	if created.Visibility != "public" || created.MaxSubmissions != 1 || !created.Enabled {
 		t.Fatalf("创建默认值不符合预期: %+v", created)
+	}
+	if created.Skin != "glass" {
+		t.Fatalf("创建皮肤 = %q，期望 glass", created.Skin)
 	}
 	if len(created.PublicToken) != 32 {
 		t.Fatalf("public_token 长度 = %d，期望 32", len(created.PublicToken))
@@ -312,6 +318,17 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	decodeData(t, w, &disabled)
 	if disabled.Version != 2 || disabled.Enabled {
 		t.Fatalf("停用后版本/状态不符合预期: %+v", disabled)
+	}
+
+	// 只改皮肤同样不产生新版本
+	w = do(t, handler, "PATCH", "/lab-v1/survey/"+id, map[string]any{"skin": "heroui"}, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("切换皮肤返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var reskinned detailJSON
+	decodeData(t, w, &reskinned)
+	if reskinned.Version != 2 || reskinned.Skin != "heroui" {
+		t.Fatalf("切换皮肤后版本/皮肤不符合预期: %+v", reskinned)
 	}
 
 	// 内容未变化时不产生新版本
@@ -383,6 +400,11 @@ func TestSurveyValidation(t *testing.T) {
 			body["visibility"] = "secret"
 			return body
 		}(),
+		"非法皮肤": func() map[string]any {
+			body := base()
+			body["skin"] = "neon"
+			return body
+		}(),
 		"单选题少于两个选项": {
 			"title": "题目过少",
 			"questions": []map[string]any{{
@@ -421,8 +443,14 @@ func TestSurveyValidation(t *testing.T) {
 	}
 
 	created := createSurvey(t, handler, base())
+	if created.Skin != "heroui" {
+		t.Fatalf("默认皮肤 = %q，期望 heroui", created.Skin)
+	}
 	if w := do(t, handler, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{}, ipOne); w.Code != http.StatusBadRequest {
 		t.Fatalf("空更新返回 %d，期望 400，body=%s", w.Code, w.Body.String())
+	}
+	if w := do(t, handler, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{"skin": "neon"}, ipOne); w.Code != http.StatusBadRequest {
+		t.Fatalf("非法皮肤更新返回 %d，期望 400，body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -435,6 +463,7 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 		"title":           "公开问卷",
 		"visibility":      "public",
 		"max_submissions": 1,
+		"skin":            "glass",
 		"questions":       multipleChoiceQuestions(),
 	})
 	path := "/lab-v1/survey/fill/" + created.PublicToken
@@ -447,6 +476,9 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	decodeData(t, w, &fill)
 	if !fill.CanSubmit || fill.Remaining != 1 || fill.Used != 0 || fill.Version != 1 {
 		t.Fatalf("填写视图不符合预期: %+v", fill)
+	}
+	if fill.Skin != "glass" {
+		t.Fatalf("填写视图皮肤 = %q，期望 glass", fill.Skin)
 	}
 
 	answers := []map[string]any{

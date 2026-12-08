@@ -38,7 +38,7 @@ internal/common/migrations/
 | `..._add_login_records` | 登录记录表（最近登录时间由此派生） |
 | `..._add_player_events` | 玩家登录/登出事件表 |
 | `..._player_events_occurred_at_index` | 玩家事件按时间范围查询的索引 |
-| `..._add_surveys` | 问卷定义、版本快照与提交表 |
+| `..._add_surveys` | 问卷定义（含填写页皮肤）、版本快照与提交表 |
 
 ## 生成一次变更
 

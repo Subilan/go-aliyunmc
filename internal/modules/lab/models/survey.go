@@ -21,6 +21,7 @@ type Survey struct {
 	Visibility     SurveyVisibility `gorm:"size:16;not null;default:'site'" json:"visibility"`
 	MaxSubmissions int              `gorm:"not null;default:1" json:"max_submissions"`
 	Enabled        bool             `gorm:"not null;index:idx_surveys_enabled" json:"enabled"`
+	Skin           SurveySkin       `gorm:"size:16;not null;default:'heroui'" json:"skin"`
 	PublicToken    string           `gorm:"size:32;not null;uniqueIndex:idx_surveys_public_token" json:"public_token"`
 	CreatedBy      uint             `gorm:"not null" json:"created_by"`
 }
@@ -63,6 +64,21 @@ const (
 // IsValid 判断可见性取值是否受支持。
 func (v SurveyVisibility) IsValid() bool {
 	return v == SurveyVisibilitySite || v == SurveyVisibilityPublic
+}
+
+// SurveySkin 是填写页的外观皮肤。
+type SurveySkin string
+
+const (
+	// SurveySkinHeroui 使用玩家中心的 HeroUI 主题。
+	SurveySkinHeroui SurveySkin = "heroui"
+	// SurveySkinGlass 使用官网风格的玻璃拟态皮肤。
+	SurveySkinGlass SurveySkin = "glass"
+)
+
+// IsValid 判断皮肤取值是否受支持。
+func (s SurveySkin) IsValid() bool {
+	return s == SurveySkinHeroui || s == SurveySkinGlass
 }
 
 // SurveyQuestionType 是题目类型。

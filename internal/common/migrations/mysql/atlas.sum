@@ -1,4 +1,4 @@
-h1:lYfUfUaL0yRPJVoAqN3PGedwFYX1nRmjGDgGqCZZGhE=
+h1:jGQdkz3bMSaMRQq+xSJeI/8XHE7E1pAEZ/5YAICY98c=
 20261017062536_baseline.up.sql h1:e4+RMa7DJFdoZlz1R3EDU6HdDuwebuoi9TK0r9UWUWE=
 20261017062544_task_output_lines.up.sql h1:8KetWYN8QuoXMYM+Uyh1DQvyESam1jIV8k4eQvvr8EE=
 20261107203219_task_error_longtext.up.sql h1:gvRq2ZTKnUGucZbpI4Jv1EafTIwb60CxMkuyevatRwE=
@@ -9,4 +9,4 @@ h1:lYfUfUaL0yRPJVoAqN3PGedwFYX1nRmjGDgGqCZZGhE=
 20261206035831_add_whitelist_entries.up.sql h1:IxD7TIH5rQ2woRFPWRPOdMi/r587Etml1L7sGXzYg6M=
 20261207081049_add_player_events.up.sql h1:csApPBITmRrpfDiaQW4oanPTwMzM3KmD1HvBvEx1Qnc=
 20261207123756_player_events_occurred_at_index.up.sql h1:b3EmX6ExHa4a63RWs7UCSiUtcg/iqdPAFWAQxpztwug=
-20261207130737_add_surveys.up.sql h1:BT50XpbZ76WFBARz+j6gLXhU/0C5Xc02tyLzwyxabf8=
+20261207130737_add_surveys.up.sql h1:uJWi9frcKXgWHow8oJcZGVcHFyYVj4/Tn0XJFLRg7fo=

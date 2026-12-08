@@ -12,7 +12,7 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 
 | 表 | 作用 |
 |---|---|
-| `surveys` | 问卷当前状态：标题、简介、当前版本号、可见性、`max_submissions`、启用状态、公开 token |
+| `surveys` | 问卷当前状态：标题、简介、当前版本号、可见性、`max_submissions`、启用状态、填写页皮肤、公开 token |
 | `survey_versions` | 每次内容变更产生的不可变快照，题目以 JSON 存在 `questions` 列 |
 | `survey_submissions` | 一次提交指向一个版本快照；登录用户记 `user_id`，游客只记 `ip` |
 
@@ -31,6 +31,18 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 互不合并，同一账号换设备仍受同一配额限制。
 
 问卷 `enabled = false` 时，填写页与提交都返回 403，管理接口不受影响。
+
+## 填写页皮肤
+
+`skin` 决定公开填写页使用哪套外观，取值：
+
+| `skin` | 外观 |
+|---|---|
+| `heroui` | 玩家中心默认的 HeroUI 页面（创建时的默认值） |
+| `glass` | 官网风格的深色玻璃拟态整页皮肤，使用像素标题与大字号 |
+
+皮肤属于设置字段，`PATCH` 切换时不产生新版本，也不会作废正在进行的填写；下一次打开填写页立即生效。
+填写接口会在 `GET /lab-v1/survey/fill/:token` 的响应里带上 `skin`，客户端据此选择页面皮肤。
 
 ## 版本与提交
 
@@ -64,7 +76,7 @@ POST /lab-v1/survey/:id/rotate-token
 | 方法与路径 | 说明 |
 |---|---|
 | `GET /lab-v1/survey` | 分页列表，支持 `keyword`、`enabled`、`limit`、`offset`，附每份问卷的提交总数 |
-| `POST /lab-v1/survey` | 创建问卷并写入第 1 版，请求体含 `title`、`description`、`visibility`、`max_submissions`、`enabled`、`questions` |
+| `POST /lab-v1/survey` | 创建问卷并写入第 1 版，请求体含 `title`、`description`、`visibility`、`max_submissions`、`enabled`、`skin`、`questions` |
 | `GET /lab-v1/survey/:id` | 详情；`?version=N` 读取指定版本快照，省略时返回当前版本 |
 | `PATCH /lab-v1/survey/:id` | 更新；字段全部可选，内容变化产生新版本 |
 | `DELETE /lab-v1/survey/:id` | 软删除，版本与提交保留 |
@@ -77,7 +89,7 @@ POST /lab-v1/survey/:id/rotate-token
 
 | 方法与路径 | 说明 |
 |---|---|
-| `GET /lab-v1/survey/fill/:token` | 当前版本题目、已用次数与剩余次数；`site` 问卷未登录返回 401 |
+| `GET /lab-v1/survey/fill/:token` | 当前版本题目、皮肤、已用次数与剩余次数；`site` 问卷未登录返回 401 |
 | `POST /lab-v1/survey/fill/:token/submissions` | 提交答案，请求体为 `{"version": 1, "answers": [...]}` |
 
 `answers` 按题目逐条提交：

@@ -73,6 +73,7 @@ type createRequest struct {
 	Visibility     string                     `json:"visibility"`
 	MaxSubmissions *int                       `json:"max_submissions"`
 	Enabled        *bool                      `json:"enabled"`
+	Skin           string                     `json:"skin"`
 	Questions      []labmodels.SurveyQuestion `json:"questions"`
 }
 
@@ -89,6 +90,7 @@ func HandleCreate(req createRequest, c *gin.Context) (any, error) {
 		Visibility:     req.Visibility,
 		MaxSubmissions: req.MaxSubmissions,
 		Enabled:        req.Enabled,
+		Skin:           req.Skin,
 		Questions:      req.Questions,
 		CreatedBy:      user.ID,
 	})
@@ -122,6 +124,7 @@ type updateRequest struct {
 	Visibility     *string                     `json:"visibility"`
 	MaxSubmissions *int                        `json:"max_submissions"`
 	Enabled        *bool                       `json:"enabled"`
+	Skin           *string                     `json:"skin"`
 	Questions      *[]labmodels.SurveyQuestion `json:"questions"`
 }
 
@@ -138,6 +141,7 @@ func HandleUpdate(req updateRequest, c *gin.Context) (any, error) {
 		Visibility:     req.Visibility,
 		MaxSubmissions: req.MaxSubmissions,
 		Enabled:        req.Enabled,
+		Skin:           req.Skin,
 		Questions:      req.Questions,
 	})
 	if err != nil {
