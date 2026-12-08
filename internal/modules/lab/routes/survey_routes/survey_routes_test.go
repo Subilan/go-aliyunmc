@@ -546,11 +546,13 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	}
 }
 
-func TestSurveyIPIdentity(t *testing.T) {
+func TestSurveyQuotaIdentity(t *testing.T) {
 	resetTables(t)
 	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
 	user := newUser(t, perm_util.RoleBasic)
 	member := newRouter(t, user)
+	user2 := newUser(t, perm_util.RoleBasic)
+	member2 := newRouter(t, user2)
 	guest := newRouter(t, nil)
 
 	created := createSurvey(t, admin, map[string]any{
@@ -593,9 +595,22 @@ func TestSurveyIPIdentity(t *testing.T) {
 		t.Fatalf("填写视图应按 IP 显示配额耗尽: %+v", fill)
 	}
 
-	// 配额只跟 IP 走：同一登录用户换 IP 后仍可提交，但该 IP 的游客随即被拒。
-	if w := do(t, member, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
-		t.Fatalf("登录用户换 IP 提交返回 %d，body=%s", w.Code, w.Body.String())
+	// 同一账号换 IP 也共享配额：登录用户的账号次数已用完。
+	if w := do(t, member, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
+		t.Fatalf("同一账号换 IP 提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+	}
+	w = do(t, member, "GET", path, nil, ipTwo)
+	if w.Code != http.StatusOK {
+		t.Fatalf("登录用户获取填写视图返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	decodeData(t, w, &fill)
+	if fill.Used != 1 || fill.Remaining != 0 || fill.CanSubmit {
+		t.Fatalf("填写视图应按账号显示配额耗尽: %+v", fill)
+	}
+
+	// 另一个账号在全新 IP 下不受影响，可以提交；该 IP 的游客随即被拒。
+	if w := do(t, member2, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+		t.Fatalf("另一账号提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
 	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
 		t.Fatalf("换 IP 后游客提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
@@ -610,8 +625,38 @@ func TestSurveyIPIdentity(t *testing.T) {
 	if listed.Total != 2 {
 		t.Fatalf("提交列表条数不符合预期: %+v", listed)
 	}
-	if listed.Items[0].Username != user.Username || listed.Items[1].Username != user.Username {
+	if listed.Items[0].Username != user2.Username || listed.Items[1].Username != user.Username {
 		t.Fatalf("提交列表用户信息不符合预期: %+v", listed)
+	}
+
+	// IP 与账号是两个独立配额：各自只消耗一次时，换到对方维度仍保有余额。
+	pool := createSurvey(t, admin, map[string]any{
+		"title":           "双维度配额",
+		"visibility":      "public",
+		"max_submissions": 2,
+		"questions":       multipleChoiceQuestions(),
+	})
+	poolPath := "/lab-v1/survey/fill/" + pool.PublicToken
+	user3 := newUser(t, perm_util.RoleBasic)
+	member3 := newRouter(t, user3)
+
+	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("双维度首次提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	if w := do(t, guest, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+		t.Fatalf("双维度游客提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	// 账号 1 次、IP 1 次，互不重叠；两者都未到上限 2，仍可提交。
+	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+		t.Fatalf("双维度交叉提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	// 此时账号与 IP 都已用满 2 次。
+	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
+		t.Fatalf("双维度账号用满后提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+	}
+	if w := do(t, guest, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
+		t.Fatalf("双维度 IP 用满后提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
 }
 

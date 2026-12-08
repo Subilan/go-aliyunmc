@@ -39,8 +39,8 @@ type SurveyVersion struct {
 	CreatedAt   time.Time `gorm:"not null" json:"created_at"`
 }
 
-// SurveySubmission 是一次提交。身份只按 IP 认定：同一 IP 的登录与匿名提交共享配额，
-// UserID 仅记录提交者身份，不参与计次。
+// SurveySubmission 是一次提交。配额按 IP 与登录账号统计：同一 IP 的登录与匿名
+// 提交共享配额，同一账号在不同 IP 下也共享配额；UserID 同时参与计次。
 type SurveySubmission struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
 	SurveyID  uint      `gorm:"not null;index:idx_survey_submissions_survey_user,priority:1;index:idx_survey_submissions_survey_ip,priority:1" json:"survey_id"`
@@ -57,7 +57,7 @@ type SurveyVisibility string
 const (
 	// SurveyVisibilitySite 要求填写者登录站内账号。
 	SurveyVisibilitySite SurveyVisibility = "site"
-	// SurveyVisibilityPublic 允许匿名访客填写，按 IP 识别身份。
+	// SurveyVisibilityPublic 允许匿名访客填写，匿名按 IP、登录按 IP 与账号计次。
 	SurveyVisibilityPublic SurveyVisibility = "public"
 )
 

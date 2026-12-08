@@ -48,8 +48,9 @@ type SubmissionResult struct {
 	SubmittedAt time.Time `json:"submitted_at"`
 }
 
-// SubmitInput 是一次提交。身份只按 IP 认定；User 仅用于记录提交者，不参与计次。
-// IP 可以是带端口或 IPv6 zone 的原始值，Submit 会先规范化。
+// SubmitInput 是一次提交。配额按 IP 与登录账号分别统计，登录时两者的已用次数
+// 都会计入；User 为 nil 时只按 IP 计次。IP 可以是带端口或 IPv6 zone 的原始值，
+// Submit 会先规范化。
 type SubmitInput struct {
 	Token   string
 	Version int
@@ -66,8 +67,8 @@ type SubmissionsQuery struct {
 	Offset   int
 }
 
-// countByIP 统计同一 IP 对该问卷的提交次数。身份只按 IP 认定，登录与匿名提交
-// 共享同一配额；计数覆盖问卷的所有版本。
+// countByIP 统计同一 IP 对该问卷的提交次数。同一 IP 的匿名与登录提交共享配额；
+// 计数覆盖问卷的所有版本。
 func countByIP(tx *gorm.DB, surveyID uint, ip string) (int64, error) {
 	var n int64
 	err := tx.Model(&labmodels.SurveySubmission{}).
@@ -77,6 +78,39 @@ func countByIP(tx *gorm.DB, surveyID uint, ip string) (int64, error) {
 		return 0, err
 	}
 	return n, nil
+}
+
+// countByUser 统计同一账号对该问卷的提交次数，无论提交来自哪个 IP；
+// 计数覆盖问卷的所有版本。
+func countByUser(tx *gorm.DB, surveyID uint, userID uint) (int64, error) {
+	var n int64
+	err := tx.Model(&labmodels.SurveySubmission{}).
+		Where("survey_id = ? AND user_id = ?", surveyID, userID).
+		Count(&n).Error
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// countUsage 返回当前请求已占用的配额次数。匿名时只看 IP；登录时同时受 IP 与账号
+// 两个配额约束，取两者已用次数的较大值即可判断是否到达上限。
+func countUsage(tx *gorm.DB, surveyID uint, ip string, user *models.User) (int64, error) {
+	used, err := countByIP(tx, surveyID, ip)
+	if err != nil {
+		return 0, err
+	}
+	if user == nil {
+		return used, nil
+	}
+	accountUsed, err := countByUser(tx, surveyID, user.ID)
+	if err != nil {
+		return 0, err
+	}
+	if accountUsed > used {
+		return accountUsed, nil
+	}
+	return used, nil
 }
 
 // checkAccess 校验问卷是否可访问：停用返回 403，站内问卷要求登录。
@@ -91,7 +125,7 @@ func checkAccess(s *labmodels.Survey, user *models.User) error {
 }
 
 // GetFill 按 public_token 返回当前版本的填写视图与剩余次数。
-// 剩余次数始终按请求 IP 统计，与是否登录无关；IP 会先规范化。
+// 剩余次数按请求 IP 与登录账号统计，登录时两者任一耗尽即无法提交；IP 会先规范化。
 func GetFill(token string, user *models.User, ip string) (FillView, error) {
 	ip = ip_util.Normalize(ip)
 	var s labmodels.Survey
@@ -111,7 +145,7 @@ func GetFill(token string, user *models.User, ip string) (FillView, error) {
 		return FillView{}, err
 	}
 
-	used, err := countByIP(store.DB, s.ID, ip)
+	used, err := countUsage(store.DB, s.ID, ip, user)
 	if err != nil {
 		return FillView{}, err
 	}
@@ -141,8 +175,8 @@ func buildFillView(s *labmodels.Survey, version *labmodels.SurveyVersion, questi
 	}
 }
 
-// Submit 提交答案。只接受当前版本；同一 IP 无论是否登录都共享次数限制。
-// IP 会先规范化后再计次和存储。
+// Submit 提交答案。只接受当前版本；同一 IP 无论是否登录都共享次数限制，
+// 登录账号在不同 IP 之间也共享次数限制。IP 会先规范化后再计次和存储。
 func Submit(in SubmitInput) (SubmissionResult, error) {
 	in.IP = ip_util.Normalize(in.IP)
 	var result SubmissionResult
@@ -173,7 +207,7 @@ func Submit(in SubmitInput) (SubmissionResult, error) {
 			return err
 		}
 
-		used, err := countByIP(tx, s.ID, in.IP)
+		used, err := countUsage(tx, s.ID, in.IP, in.User)
 		if err != nil {
 			return err
 		}

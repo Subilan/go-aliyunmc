@@ -219,7 +219,8 @@ type submitRequest struct {
 	Answers []labmodels.SurveyAnswer `json:"answers"`
 }
 
-// HandleSubmit 提交答案。登录状态只影响可见性与是否记录 user_id，计次一律按 IP。
+// HandleSubmit 提交答案。登录状态影响可见性与是否记录 user_id；计次按 IP 与登录账号
+// 两个维度共享配额。
 func HandleSubmit(req submitRequest, c *gin.Context) (any, error) {
 	user, ok := context_util.GetUser(c)
 	if !ok {
