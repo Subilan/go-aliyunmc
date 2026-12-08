@@ -615,6 +615,87 @@ func TestSurveyIPIdentity(t *testing.T) {
 	}
 }
 
+func TestSurveyNormalizesClientIP(t *testing.T) {
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	guest := newRouter(t, nil)
+	answers := []map[string]any{
+		{"question_id": "q1", "option_ids": []string{"o1"}},
+		{"question_id": "q2", "option_ids": []string{"o2"}},
+	}
+
+	create := func(t *testing.T, title string) string {
+		t.Helper()
+		resetTables(t)
+		created := createSurvey(t, admin, map[string]any{
+			"title":           title,
+			"visibility":      "public",
+			"max_submissions": 1,
+			"questions":       multipleChoiceQuestions(),
+		})
+		return "/lab-v1/survey/fill/" + created.PublicToken
+	}
+
+	t.Run("IPv4-mapped IPv6 与 IPv4 共享配额", func(t *testing.T) {
+		path := create(t, "IPv4 规范化问卷")
+
+		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, "[::ffff:1.2.3.4]:1111"); w.Code != http.StatusOK {
+			t.Fatalf("IPv4-mapped 提交返回 %d，body=%s", w.Code, w.Body.String())
+		}
+
+		var submission labmodels.SurveySubmission
+		if err := store.DB.Order("id").First(&submission).Error; err != nil {
+			t.Fatalf("读取提交失败: %v", err)
+		}
+		if submission.IP != "1.2.3.4" {
+			t.Fatalf("提交 IP = %q，期望规范化后的 1.2.3.4", submission.IP)
+		}
+
+		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, "1.2.3.4:2222"); w.Code != http.StatusConflict {
+			t.Fatalf("同 IP 的 IPv4 提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+		}
+
+		w := do(t, guest, "GET", path, nil, "1.2.3.4:3333")
+		if w.Code != http.StatusOK {
+			t.Fatalf("获取填写视图返回 %d，body=%s", w.Code, w.Body.String())
+		}
+		var fill fillJSON
+		decodeData(t, w, &fill)
+		if fill.Used != 1 || fill.CanSubmit {
+			t.Fatalf("规范化后应按同一 IP 显示配额耗尽: %+v", fill)
+		}
+	})
+
+	t.Run("IPv6 不同写法共享配额", func(t *testing.T) {
+		path := create(t, "IPv6 规范化问卷")
+
+		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, "[2001:0db8:0000:0000:0000:0000:0000:0001]:1111"); w.Code != http.StatusOK {
+			t.Fatalf("扩展写法 IPv6 提交返回 %d，body=%s", w.Code, w.Body.String())
+		}
+
+		var submission labmodels.SurveySubmission
+		if err := store.DB.Order("id").First(&submission).Error; err != nil {
+			t.Fatalf("读取提交失败: %v", err)
+		}
+		if submission.IP != "2001:db8::1" {
+			t.Fatalf("提交 IP = %q，期望规范化后的 2001:db8::1", submission.IP)
+		}
+
+		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, "[2001:db8::1]:2222"); w.Code != http.StatusConflict {
+			t.Fatalf("同 IP 的压缩写法提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+		}
+
+		w := do(t, guest, "GET", path, nil, "[2001:db8::1]:3333")
+		if w.Code != http.StatusOK {
+			t.Fatalf("获取填写视图返回 %d，body=%s", w.Code, w.Body.String())
+		}
+		var fill fillJSON
+		decodeData(t, w, &fill)
+		if fill.Used != 1 || fill.CanSubmit {
+			t.Fatalf("规范化后应按同一 IP 显示配额耗尽: %+v", fill)
+		}
+	})
+}
+
 func TestSurveyAccessControl(t *testing.T) {
 	resetTables(t)
 	admin := newRouter(t, newUser(t, perm_util.RoleOperator))

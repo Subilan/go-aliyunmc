@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Subilan/go-aliyunmc/internal/common/h"
+	"github.com/Subilan/go-aliyunmc/internal/common/ip_util"
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
 	labmodels "github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
@@ -48,6 +49,7 @@ type SubmissionResult struct {
 }
 
 // SubmitInput 是一次提交。身份只按 IP 认定；User 仅用于记录提交者，不参与计次。
+// IP 可以是带端口或 IPv6 zone 的原始值，Submit 会先规范化。
 type SubmitInput struct {
 	Token   string
 	Version int
@@ -89,8 +91,9 @@ func checkAccess(s *labmodels.Survey, user *models.User) error {
 }
 
 // GetFill 按 public_token 返回当前版本的填写视图与剩余次数。
-// 剩余次数始终按请求 IP 统计，与是否登录无关。
+// 剩余次数始终按请求 IP 统计，与是否登录无关；IP 会先规范化。
 func GetFill(token string, user *models.User, ip string) (FillView, error) {
+	ip = ip_util.Normalize(ip)
 	var s labmodels.Survey
 	if err := store.DB.Where("public_token = ?", token).First(&s).Error; err != nil {
 		return FillView{}, err
@@ -139,7 +142,9 @@ func buildFillView(s *labmodels.Survey, version *labmodels.SurveyVersion, questi
 }
 
 // Submit 提交答案。只接受当前版本；同一 IP 无论是否登录都共享次数限制。
+// IP 会先规范化后再计次和存储。
 func Submit(in SubmitInput) (SubmissionResult, error) {
+	in.IP = ip_util.Normalize(in.IP)
 	var result SubmissionResult
 	err := store.DB.Transaction(func(tx *gorm.DB) error {
 		var s labmodels.Survey
