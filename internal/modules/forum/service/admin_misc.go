@@ -11,6 +11,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/log_util"
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
+	"github.com/Subilan/go-aliyunmc/internal/common/timezone"
 	"github.com/Subilan/go-aliyunmc/internal/modules/forum/dao"
 	"github.com/Subilan/go-aliyunmc/internal/modules/forum/dto"
 	forummodels "github.com/Subilan/go-aliyunmc/internal/modules/forum/models"
@@ -205,8 +206,7 @@ func AdminDashboard(days int) (*dto.Dashboard, error) {
 		days = 30
 	}
 
-	now := time.Now()
-	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	startOfDay := timezone.StartOfDay(timezone.Now())
 
 	allTime := days == 0
 	trendDays := days

@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/Subilan/go-aliyunmc/internal/common/config"
+	"github.com/Subilan/go-aliyunmc/internal/common/timezone"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -26,6 +27,7 @@ func MustInitialize() {
 	gormConfig := &gorm.Config{
 		Logger:         logger.Default.LogMode(logger.Info),
 		TranslateError: true,
+		NowFunc:        timezone.Now,
 	}
 
 	// 连接数据库

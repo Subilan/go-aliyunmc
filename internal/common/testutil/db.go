@@ -8,9 +8,9 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"time"
 
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
+	"github.com/Subilan/go-aliyunmc/internal/common/timezone"
 
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"gorm.io/driver/mysql"
@@ -84,6 +84,7 @@ func OpenMySQLTestDB() (cleanup func(), err error) {
 	db, err = gorm.Open(mysql.Open(dsn), &gorm.Config{
 		Logger:         logger.Default.LogMode(logger.Silent),
 		TranslateError: true,
+		NowFunc:        timezone.Now,
 	})
 	if err != nil {
 		cleanup()
@@ -106,7 +107,8 @@ func testMySQLConfig() (*mysqlDriver.Config, error) {
 	cfg.User = envOr(testMySQLUserEnv, defaultTestMySQLUser)
 	cfg.Passwd = envOr(testMySQLPasswordEnv, defaultTestMySQLPassword)
 	cfg.ParseTime = true
-	cfg.Loc = time.Local
+	cfg.Loc = timezone.Location
+	cfg.Params = map[string]string{"time_zone": timezone.SessionValue}
 	cfg.MultiStatements = true
 
 	return cfg, nil

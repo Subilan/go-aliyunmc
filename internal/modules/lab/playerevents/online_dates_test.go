@@ -3,10 +3,12 @@ package playerevents
 import (
 	"testing"
 	"time"
+
+	"github.com/Subilan/go-aliyunmc/internal/common/timezone"
 )
 
 func localAt(day, hour int) time.Time {
-	return time.Date(2026, 12, day, hour, 0, 0, 0, time.Local)
+	return time.Date(2026, 12, day, hour, 0, 0, 0, timezone.Location)
 }
 
 func seedEvents(t *testing.T, uuid, name string, events ...Event) {
@@ -83,6 +85,17 @@ func TestOnlineDatesLogoutWithoutLogin(t *testing.T) {
 	)
 
 	assertDays(t, OnlineDates(uuidA), 2)
+}
+
+// 即使事件使用 UTC 表示，在线日期也必须按业务时区切日。
+func TestOnlineDatesUsesBusinessZone(t *testing.T) {
+	rows := []playerEventRow{{
+		EventType:  EventTypeLogin,
+		OccurredAt: time.Date(2026, 12, 1, 16, 30, 0, 0, time.UTC),
+	}}
+	now := time.Date(2026, 12, 2, 1, 0, 0, 0, timezone.Location)
+
+	assertDays(t, datesFromEventsAt(rows, now), 2)
 }
 
 func TestBatchOnlineDates(t *testing.T) {

@@ -228,7 +228,7 @@ func TestLoadStoreOnlyNeedsStoreSection(t *testing.T) {
 	if err := load("store", &cfg.Store); err != nil {
 		t.Fatalf("只读 store 节时不应报错: %v", err)
 	}
-	want := "gomcdev:123@tcp(localhost:3306)/aliyunmc?charset=utf8mb4&parseTime=True&loc=Local"
+	want := "gomcdev:123@tcp(localhost:3306)/aliyunmc?charset=utf8mb4&loc=Asia%2FShanghai&parseTime=true&time_zone=%27%2B08%3A00%27"
 	if cfg.Store.DSN() != want {
 		t.Errorf("DSN 不正确: %s", cfg.Store.DSN())
 	}

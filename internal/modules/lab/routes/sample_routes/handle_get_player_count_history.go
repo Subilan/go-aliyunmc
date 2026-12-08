@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Subilan/go-aliyunmc/internal/common/h"
+	"github.com/Subilan/go-aliyunmc/internal/common/timezone"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/playerevents"
 
 	"github.com/gin-gonic/gin"
@@ -24,7 +25,7 @@ const (
 // HandleGetPlayerCountHistory 把 [from, to] 按 step 拆成时间网格，逐点返回由
 // player_events 推断的真实在线人数。
 func HandleGetPlayerCountHistory(c *gin.Context) (any, error) {
-	to := time.Now()
+	to := timezone.Now()
 	if toStr := c.Query("to"); toStr != "" {
 		t, err := time.Parse(time.RFC3339, toStr)
 		if err != nil {

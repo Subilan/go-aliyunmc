@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
+	"github.com/Subilan/go-aliyunmc/internal/common/timezone"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/whitelist"
 )
 
@@ -130,7 +131,7 @@ func ComputeJoinStreak(dates []time.Time) int {
 }
 
 func datesFromEvents(events []playerEventRow) []time.Time {
-	return datesFromEventsAt(events, time.Now())
+	return datesFromEventsAt(events, timezone.Now())
 }
 
 // datesFromEventsAt 与 datesFromEvents 相同，但用调用方给定的 now 判断未闭合会话的收尾。
@@ -188,5 +189,5 @@ func datesFromEventsAt(events []playerEventRow, now time.Time) []time.Time {
 }
 
 func dateOf(at time.Time) time.Time {
-	return time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.Local)
+	return timezone.StartOfDay(at)
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
 	"github.com/Subilan/go-aliyunmc/internal/common/testutil"
+	"github.com/Subilan/go-aliyunmc/internal/common/timezone"
 	"github.com/Subilan/go-aliyunmc/internal/modules/forum"
 	forummodels "github.com/Subilan/go-aliyunmc/internal/modules/forum/models"
 	forumsession "github.com/Subilan/go-aliyunmc/internal/modules/forum/session"
@@ -582,7 +583,7 @@ func TestForumE2E(t *testing.T) {
 	if !ok || len(allAgainTrend) != 30 {
 		t.Fatalf("all-time trend after backdate = %v", allAgain["trend"])
 	}
-	if lastDate := allAgainTrend[len(allAgainTrend)-1].(map[string]any)["date"]; lastDate != time.Now().Format("2006-01-02") {
+	if lastDate := allAgainTrend[len(allAgainTrend)-1].(map[string]any)["date"]; lastDate != timezone.Now().Format("2006-01-02") {
 		t.Fatalf("all-time trend last date = %v", lastDate)
 	}
 	restoreThreadCreatedAt()
