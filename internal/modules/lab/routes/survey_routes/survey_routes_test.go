@@ -141,11 +141,15 @@ type optionJSON struct {
 }
 
 type questionJSON struct {
-	ID       string       `json:"id"`
-	Type     string       `json:"type"`
-	Title    string       `json:"title"`
-	Required bool         `json:"required"`
-	Options  []optionJSON `json:"options"`
+	ID        string       `json:"id"`
+	Type      string       `json:"type"`
+	Title     string       `json:"title"`
+	Required  bool         `json:"required"`
+	Regex     string       `json:"regex"`
+	MinLength int          `json:"min_length"`
+	MaxLength int          `json:"max_length"`
+	Multiline bool         `json:"multiline"`
+	Options   []optionJSON `json:"options"`
 }
 
 type detailJSON struct {
@@ -447,6 +451,31 @@ func TestSurveyValidation(t *testing.T) {
 				"options": []map[string]any{{"label": "不该有"}},
 			}},
 		},
+		"非法正则": {
+			"title": "正则无效",
+			"questions": []map[string]any{{
+				"type": "text", "title": "文本", "regex": "[",
+			}},
+		},
+		"长度范围非法": {
+			"title": "长度无效",
+			"questions": []map[string]any{{
+				"type": "text", "title": "文本", "min_length": 10, "max_length": 5,
+			}},
+		},
+		"长度区间不是严格递增": {
+			"title": "长度区间无效",
+			"questions": []map[string]any{{
+				"type": "text", "title": "文本", "min_length": 5, "max_length": 5,
+			}},
+		},
+		"非文本题带文本约束": {
+			"title": "约束冲突",
+			"questions": []map[string]any{{
+				"type": "single", "title": "单选", "multiline": false,
+				"options": []map[string]any{{"label": "是"}, {"label": "否"}},
+			}},
+		},
 		"超长标题": func() map[string]any {
 			body := base()
 			body["title"] = strings.Repeat("长", 201)
@@ -469,6 +498,76 @@ func TestSurveyValidation(t *testing.T) {
 	}
 	if w := do(t, handler, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{"skin": "neon"}, ipOne); w.Code != http.StatusBadRequest {
 		t.Fatalf("非法皮肤更新返回 %d，期望 400，body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSurveyTextQuestionConstraints(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	guest := newRouter(t, nil)
+
+	created := createSurvey(t, admin, map[string]any{
+		"title":           "文本约束问卷",
+		"visibility":      "public",
+		"max_submissions": 100,
+		"questions": []map[string]any{
+			{
+				"type": "text", "title": "邮箱", "required": true,
+				"regex": `^[^@\s]+@[^@\s]+\.[^@\s]+$`, "min_length": 1, "max_length": 5, "multiline": false,
+			},
+			{
+				"type": "text", "title": "昵称", "required": true,
+				"min_length": 2, "max_length": 4,
+			},
+			{"type": "text", "title": "备注", "required": false},
+		},
+	})
+
+	if len(created.Questions) != 3 {
+		t.Fatalf("题目数量 = %d，期望 3", len(created.Questions))
+	}
+	email := created.Questions[0]
+	if email.Regex == "" || email.MinLength != 1 || email.MaxLength != 5 || email.Multiline {
+		t.Fatalf("邮箱题约束未按请求保存: %+v", email)
+	}
+	nickname := created.Questions[1]
+	if nickname.MinLength != 2 || nickname.MaxLength != 4 || !nickname.Multiline {
+		t.Fatalf("昵称题约束不符合预期: %+v", nickname)
+	}
+	defaults := created.Questions[2]
+	if defaults.Regex != "" || defaults.MinLength != 0 || defaults.MaxLength != 999 || !defaults.Multiline {
+		t.Fatalf("文本题默认约束不符合预期: %+v", defaults)
+	}
+
+	path := "/lab-v1/survey/fill/" + created.PublicToken
+	invalidCases := map[string][]map[string]any{
+		"正则不匹配": {
+			{"question_id": "q1", "text": "not-an-email"},
+			{"question_id": "q2", "text": "ok"},
+		},
+		"短于最小长度": {
+			{"question_id": "q1", "text": "a@b.c"},
+			{"question_id": "q2", "text": "a"},
+		},
+		"长于最大长度": {
+			{"question_id": "q1", "text": "a@b.c"},
+			{"question_id": "q2", "text": "abcde"},
+		},
+	}
+	for name, answers := range invalidCases {
+		w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("%s 返回 %d，期望 400，body=%s", name, w.Code, w.Body.String())
+		}
+	}
+
+	// 邮箱题的正则优先于 5 字符长度上限：只要正则匹配，长度不参与校验。
+	valid := []map[string]any{
+		{"question_id": "q1", "text": "user@example.com"},
+		{"question_id": "q2", "text": "abcd"},
+	}
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": valid}, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("正则优先的合法答案返回 %d，body=%s", w.Code, w.Body.String())
 	}
 }
 

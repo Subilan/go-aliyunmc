@@ -68,13 +68,13 @@ func HandleList(q listQuery, c *gin.Context) (any, error) {
 }
 
 type createRequest struct {
-	Title          string                     `json:"title"`
-	Description    string                     `json:"description"`
-	Visibility     string                     `json:"visibility"`
-	MaxSubmissions *int                       `json:"max_submissions"`
-	Enabled        *bool                      `json:"enabled"`
-	Skin           string                     `json:"skin"`
-	Questions      []labmodels.SurveyQuestion `json:"questions"`
+	Title          string                          `json:"title"`
+	Description    string                          `json:"description"`
+	Visibility     string                          `json:"visibility"`
+	MaxSubmissions *int                            `json:"max_submissions"`
+	Enabled        *bool                           `json:"enabled"`
+	Skin           string                          `json:"skin"`
+	Questions      []labmodels.SurveyQuestionInput `json:"questions"`
 }
 
 // HandleCreate 创建问卷，返回第 1 版详情。
@@ -119,13 +119,13 @@ func HandleDetail(q detailQuery, c *gin.Context) (any, error) {
 }
 
 type updateRequest struct {
-	Title          *string                     `json:"title"`
-	Description    *string                     `json:"description"`
-	Visibility     *string                     `json:"visibility"`
-	MaxSubmissions *int                        `json:"max_submissions"`
-	Enabled        *bool                       `json:"enabled"`
-	Skin           *string                     `json:"skin"`
-	Questions      *[]labmodels.SurveyQuestion `json:"questions"`
+	Title          *string                          `json:"title"`
+	Description    *string                          `json:"description"`
+	Visibility     *string                          `json:"visibility"`
+	MaxSubmissions *int                             `json:"max_submissions"`
+	Enabled        *bool                            `json:"enabled"`
+	Skin           *string                          `json:"skin"`
+	Questions      *[]labmodels.SurveyQuestionInput `json:"questions"`
 }
 
 // HandleUpdate 更新问卷。内容字段变更会产生新版本。

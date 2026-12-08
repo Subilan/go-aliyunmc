@@ -5,6 +5,7 @@ package survey
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -21,6 +22,9 @@ const (
 	maxOptionsPerQuestion = 100
 	maxTextAnswerRunes    = 5000
 	maxOtherTextRunes     = 500
+	maxRegexRunes         = 500
+	defaultTextMinLength  = 0
+	defaultTextMaxLength  = 999
 )
 
 // normalizeTitle 去除首尾空白并校验标题长度。
@@ -46,7 +50,7 @@ func normalizeDescription(raw string) (string, error) {
 
 // normalizeQuestions 校验题目结构并重建服务端 ID（q1..qN、o1..oM），
 // 客户端传入的 ID 一律忽略。
-func normalizeQuestions(in []labmodels.SurveyQuestion) ([]labmodels.SurveyQuestion, error) {
+func normalizeQuestions(in []labmodels.SurveyQuestionInput) ([]labmodels.SurveyQuestion, error) {
 	if len(in) == 0 {
 		return nil, h.HttpError(http.StatusBadRequest, "问卷至少需要一道题")
 	}
@@ -78,8 +82,20 @@ func normalizeQuestions(in []labmodels.SurveyQuestion) ([]labmodels.SurveyQuesti
 			if len(question.Options) > 0 {
 				return nil, h.HttpError(http.StatusBadRequest, fmt.Sprintf("第 %d 题是文本题，不能包含选项", i+1))
 			}
+			textConfig, err := normalizeTextQuestion(i, question)
+			if err != nil {
+				return nil, err
+			}
+			normalized.Regex = textConfig.Regex
+			normalized.MinLength = textConfig.MinLength
+			normalized.MaxLength = textConfig.MaxLength
+			normalized.Multiline = textConfig.Multiline
 			out = append(out, normalized)
 			continue
+		}
+
+		if strings.TrimSpace(question.Regex) != "" || question.MinLength != nil || question.MaxLength != nil || question.Multiline != nil {
+			return nil, h.HttpError(http.StatusBadRequest, fmt.Sprintf("第 %d 题只有文本题支持正则、长度限制和多行设置", i+1))
 		}
 
 		if len(question.Options) < 2 {
@@ -117,6 +133,45 @@ func normalizeQuestions(in []labmodels.SurveyQuestion) ([]labmodels.SurveyQuesti
 	}
 
 	return out, nil
+}
+
+// normalizeTextQuestion 校验并补全文本题约束。正则优先于长度限制；
+// 未提供时使用无正则、0～999 字符和多行展示。
+func normalizeTextQuestion(index int, question labmodels.SurveyQuestionInput) (labmodels.SurveyQuestion, error) {
+	position := index + 1
+	pattern := strings.TrimSpace(question.Regex)
+	if utf8.RuneCountInString(pattern) > maxRegexRunes {
+		return labmodels.SurveyQuestion{}, h.HttpError(http.StatusBadRequest, fmt.Sprintf("第 %d 题的正则表达式不能超过 %d 个字符", position, maxRegexRunes))
+	}
+	if pattern != "" {
+		if _, err := regexp.Compile(pattern); err != nil {
+			return labmodels.SurveyQuestion{}, h.HttpError(http.StatusBadRequest, fmt.Sprintf("第 %d 题的正则表达式无效: %v", position, err))
+		}
+	}
+
+	minLength := defaultTextMinLength
+	if question.MinLength != nil {
+		minLength = *question.MinLength
+	}
+	maxLength := defaultTextMaxLength
+	if question.MaxLength != nil {
+		maxLength = *question.MaxLength
+	}
+	if minLength < 0 || maxLength < 0 || minLength >= maxLength || maxLength > maxTextAnswerRunes {
+		return labmodels.SurveyQuestion{}, h.HttpError(http.StatusBadRequest, fmt.Sprintf("第 %d 题的长度限制必须在 0～%d 之间，且最小长度必须小于最大长度", position, maxTextAnswerRunes))
+	}
+
+	multiline := true
+	if question.Multiline != nil {
+		multiline = *question.Multiline
+	}
+
+	return labmodels.SurveyQuestion{
+		Regex:     pattern,
+		MinLength: minLength,
+		MaxLength: maxLength,
+		Multiline: multiline,
+	}, nil
 }
 
 // normalizeAnswers 按题目定义校验并规范化答案：丢弃空答案、按题目顺序输出、
@@ -179,13 +234,31 @@ func normalizeAnswer(question *labmodels.SurveyQuestion, answer labmodels.Survey
 	}
 }
 
-// normalizeTextAnswer 校验文本题：不能带选项。
+// normalizeTextAnswer 校验文本题：不能带选项，并优先应用正则校验；
+// 没有正则时再检查配置的长度范围。5000 字符是无论何种配置都不可突破的硬上限。
 func normalizeTextAnswer(question *labmodels.SurveyQuestion, answer labmodels.SurveyAnswer, text string) (*labmodels.SurveyAnswer, error) {
 	if len(answer.OptionIDs) > 0 {
 		return nil, h.HttpError(http.StatusBadRequest, fmt.Sprintf("题目 %q 是文本题，不能选择选项", question.Title))
 	}
-	if utf8.RuneCountInString(text) > maxTextAnswerRunes {
+	length := utf8.RuneCountInString(text)
+	if length > maxTextAnswerRunes {
 		return nil, h.HttpError(http.StatusBadRequest, fmt.Sprintf("题目 %q 的回答不能超过 %d 个字符", question.Title, maxTextAnswerRunes))
+	}
+	if question.Regex != "" {
+		pattern, err := regexp.Compile(question.Regex)
+		if err != nil {
+			return nil, h.HttpError(http.StatusInternalServerError, fmt.Sprintf("题目 %q 的校验规则无效", question.Title))
+		}
+		if !pattern.MatchString(text) {
+			return nil, h.HttpError(http.StatusBadRequest, fmt.Sprintf("题目 %q 的回答格式不符合要求", question.Title))
+		}
+		return &labmodels.SurveyAnswer{QuestionID: question.ID, Text: text}, nil
+	}
+	if length < question.MinLength {
+		return nil, h.HttpError(http.StatusBadRequest, fmt.Sprintf("题目 %q 的回答不能少于 %d 个字符", question.Title, question.MinLength))
+	}
+	if length > question.MaxLength {
+		return nil, h.HttpError(http.StatusBadRequest, fmt.Sprintf("题目 %q 的回答不能超过 %d 个字符", question.Title, question.MaxLength))
 	}
 	return &labmodels.SurveyAnswer{QuestionID: question.ID, Text: text}, nil
 }

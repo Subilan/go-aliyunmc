@@ -109,13 +109,32 @@ type SurveyOption struct {
 	Exclusive bool   `json:"exclusive"`
 }
 
-// SurveyQuestion 是一道题。text 题不使用 Options。
+// SurveyQuestion 是一道题。text 题不使用 Options，并可使用 Regex、
+// MinLength、MaxLength 与 Multiline 控制文本回答的校验和展示方式。
 type SurveyQuestion struct {
-	ID       string             `json:"id"`
-	Type     SurveyQuestionType `json:"type"`
-	Title    string             `json:"title"`
-	Required bool               `json:"required"`
-	Options  []SurveyOption     `json:"options,omitempty"`
+	ID        string             `json:"id"`
+	Type      SurveyQuestionType `json:"type"`
+	Title     string             `json:"title"`
+	Required  bool               `json:"required"`
+	Regex     string             `json:"regex"`
+	MinLength int                `json:"min_length"`
+	MaxLength int                `json:"max_length"`
+	Multiline bool               `json:"multiline"`
+	Options   []SurveyOption     `json:"options,omitempty"`
+}
+
+// SurveyQuestionInput 是创建或更新问卷时提交的题目。文本题约束使用指针，
+// 以便区分“未提供”和显式的零值，并在归一化时填入默认值。
+type SurveyQuestionInput struct {
+	ID        string             `json:"id"`
+	Type      SurveyQuestionType `json:"type"`
+	Title     string             `json:"title"`
+	Required  bool               `json:"required"`
+	Regex     string             `json:"regex"`
+	MinLength *int               `json:"min_length"`
+	MaxLength *int               `json:"max_length"`
+	Multiline *bool              `json:"multiline"`
+	Options   []SurveyOption     `json:"options,omitempty"`
 }
 
 // SurveyAnswer 是对一道题的回答。文本题只用 Text；选择题只用 OptionIDs，

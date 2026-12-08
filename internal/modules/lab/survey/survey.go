@@ -29,7 +29,7 @@ type CreateInput struct {
 	MaxSubmissions *int
 	Enabled        *bool
 	Skin           string
-	Questions      []labmodels.SurveyQuestion
+	Questions      []labmodels.SurveyQuestionInput
 	CreatedBy      uint
 }
 
@@ -42,7 +42,7 @@ type UpdateInput struct {
 	MaxSubmissions *int
 	Enabled        *bool
 	Skin           *string
-	Questions      *[]labmodels.SurveyQuestion
+	Questions      *[]labmodels.SurveyQuestionInput
 }
 
 // Detail 是问卷详情，Version 为返回内容对应的版本快照。
