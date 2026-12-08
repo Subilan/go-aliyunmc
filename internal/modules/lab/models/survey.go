@@ -39,8 +39,8 @@ type SurveyVersion struct {
 	CreatedAt   time.Time `gorm:"not null" json:"created_at"`
 }
 
-// SurveySubmission 是一次提交。UserID 为 nil 表示公开访客，此时按 IP 识别身份；
-// 登录用户的提交无论来自哪个 IP 都按 UserID 计数，两种身份互不合并。
+// SurveySubmission 是一次提交。身份只按 IP 认定：同一 IP 的登录与匿名提交共享配额，
+// UserID 仅记录提交者身份，不参与计次。
 type SurveySubmission struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
 	SurveyID  uint      `gorm:"not null;index:idx_survey_submissions_survey_user,priority:1;index:idx_survey_submissions_survey_ip,priority:1" json:"survey_id"`

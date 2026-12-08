@@ -546,11 +546,12 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	}
 }
 
-func TestSurveyUserIdentity(t *testing.T) {
+func TestSurveyIPIdentity(t *testing.T) {
 	resetTables(t)
 	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
 	user := newUser(t, perm_util.RoleBasic)
 	member := newRouter(t, user)
+	guest := newRouter(t, nil)
 
 	created := createSurvey(t, admin, map[string]any{
 		"title":           "站内公开问卷",
@@ -572,22 +573,44 @@ func TestSurveyUserIdentity(t *testing.T) {
 	if err := store.DB.Order("id").First(&submission).Error; err != nil {
 		t.Fatalf("读取提交失败: %v", err)
 	}
-	if submission.UserID == nil || *submission.UserID != user.ID {
-		t.Fatalf("登录用户提交的 user_id 不符合预期: %v", submission.UserID)
+	if submission.UserID == nil || *submission.UserID != user.ID || submission.IP != "1.2.3.4" {
+		t.Fatalf("登录用户提交身份不符合预期: user_id=%v ip=%q", submission.UserID, submission.IP)
 	}
 
-	// 换 IP 仍被拒：登录用户按 user_id 计数
-	if w := do(t, member, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
-		t.Fatalf("换 IP 第二次提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+	// 同一 IP 下的匿名提交与登录提交共享配额，直接被拒。
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusConflict {
+		t.Fatalf("同 IP 游客提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
 
-	w := do(t, admin, "GET", "/lab-v1/survey/"+fmt.Sprint(created.ID)+"/submissions", nil, ipOne)
+	// 填写视图同样按 IP 统计，游客看到次数已用完。
+	w := do(t, guest, "GET", path, nil, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("游客获取填写视图返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var fill fillJSON
+	decodeData(t, w, &fill)
+	if fill.Used != 1 || fill.Remaining != 0 || fill.CanSubmit {
+		t.Fatalf("填写视图应按 IP 显示配额耗尽: %+v", fill)
+	}
+
+	// 配额只跟 IP 走：同一登录用户换 IP 后仍可提交，但该 IP 的游客随即被拒。
+	if w := do(t, member, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+		t.Fatalf("登录用户换 IP 提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
+		t.Fatalf("换 IP 后游客提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+	}
+
+	w = do(t, admin, "GET", "/lab-v1/survey/"+fmt.Sprint(created.ID)+"/submissions", nil, ipOne)
 	if w.Code != http.StatusOK {
 		t.Fatalf("提交列表返回 %d，body=%s", w.Code, w.Body.String())
 	}
 	var listed submissionsJSON
 	decodeData(t, w, &listed)
-	if listed.Total != 1 || listed.Items[0].Username != user.Username {
+	if listed.Total != 2 {
+		t.Fatalf("提交列表条数不符合预期: %+v", listed)
+	}
+	if listed.Items[0].Username != user.Username || listed.Items[1].Username != user.Username {
 		t.Fatalf("提交列表用户信息不符合预期: %+v", listed)
 	}
 }

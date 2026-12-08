@@ -47,7 +47,7 @@ type SubmissionResult struct {
 	SubmittedAt time.Time `json:"submitted_at"`
 }
 
-// SubmitInput 是一次提交。User 为 nil 表示公开访客，此时按 IP 识别身份。
+// SubmitInput 是一次提交。身份只按 IP 认定；User 仅用于记录提交者，不参与计次。
 type SubmitInput struct {
 	Token   string
 	Version int
@@ -64,18 +64,14 @@ type SubmissionsQuery struct {
 	Offset   int
 }
 
-// countByIdentity 统计同一身份对该问卷的提交次数。登录用户按 user_id 计，
-// 游客按 IP 计，两种身份互不合并；计数覆盖问卷的所有版本。
-func countByIdentity(tx *gorm.DB, surveyID uint, user *models.User, ip string) (int64, error) {
-	q := tx.Model(&labmodels.SurveySubmission{}).Where("survey_id = ?", surveyID)
-	if user != nil {
-		q = q.Where("user_id = ?", user.ID)
-	} else {
-		q = q.Where("user_id IS NULL AND ip = ?", ip)
-	}
-
+// countByIP 统计同一 IP 对该问卷的提交次数。身份只按 IP 认定，登录与匿名提交
+// 共享同一配额；计数覆盖问卷的所有版本。
+func countByIP(tx *gorm.DB, surveyID uint, ip string) (int64, error) {
 	var n int64
-	if err := q.Count(&n).Error; err != nil {
+	err := tx.Model(&labmodels.SurveySubmission{}).
+		Where("survey_id = ? AND ip = ?", surveyID, ip).
+		Count(&n).Error
+	if err != nil {
 		return 0, err
 	}
 	return n, nil
@@ -93,7 +89,7 @@ func checkAccess(s *labmodels.Survey, user *models.User) error {
 }
 
 // GetFill 按 public_token 返回当前版本的填写视图与剩余次数。
-// 游客的剩余次数按其 IP 统计，因此必须传入请求 IP。
+// 剩余次数始终按请求 IP 统计，与是否登录无关。
 func GetFill(token string, user *models.User, ip string) (FillView, error) {
 	var s labmodels.Survey
 	if err := store.DB.Where("public_token = ?", token).First(&s).Error; err != nil {
@@ -112,11 +108,7 @@ func GetFill(token string, user *models.User, ip string) (FillView, error) {
 		return FillView{}, err
 	}
 
-	identityIP := ""
-	if user == nil {
-		identityIP = ip
-	}
-	used, err := countByIdentity(store.DB, s.ID, user, identityIP)
+	used, err := countByIP(store.DB, s.ID, ip)
 	if err != nil {
 		return FillView{}, err
 	}
@@ -146,7 +138,7 @@ func buildFillView(s *labmodels.Survey, version *labmodels.SurveyVersion, questi
 	}
 }
 
-// Submit 提交答案。只接受当前版本，并按身份做次数限制。
+// Submit 提交答案。只接受当前版本；同一 IP 无论是否登录都共享次数限制。
 func Submit(in SubmitInput) (SubmissionResult, error) {
 	var result SubmissionResult
 	err := store.DB.Transaction(func(tx *gorm.DB) error {
@@ -176,7 +168,7 @@ func Submit(in SubmitInput) (SubmissionResult, error) {
 			return err
 		}
 
-		used, err := countByIdentity(tx, s.ID, in.User, in.IP)
+		used, err := countByIP(tx, s.ID, in.IP)
 		if err != nil {
 			return err
 		}

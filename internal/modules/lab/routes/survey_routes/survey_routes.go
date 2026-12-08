@@ -219,7 +219,7 @@ type submitRequest struct {
 	Answers []labmodels.SurveyAnswer `json:"answers"`
 }
 
-// HandleSubmit 提交答案。游客以 nil 用户身份提交，按 IP 计次。
+// HandleSubmit 提交答案。登录状态只影响可见性与是否记录 user_id，计次一律按 IP。
 func HandleSubmit(req submitRequest, c *gin.Context) (any, error) {
 	user, ok := context_util.GetUser(c)
 	if !ok {
