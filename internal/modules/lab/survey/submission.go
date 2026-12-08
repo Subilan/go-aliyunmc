@@ -175,9 +175,13 @@ func buildFillView(s *labmodels.Survey, version *labmodels.SurveyVersion, questi
 	}
 }
 
-// Submit 提交答案。只接受当前版本；同一 IP 无论是否登录都共享次数限制，
-// 登录账号在不同 IP 之间也共享次数限制。IP 会先规范化后再计次和存储。
+// Submit 提交答案。版本号来自填写页加载时取得的填写视图；问卷后续升版不阻止
+// 已打开页面按原版本提交。同一 IP 无论是否登录都共享次数限制，登录账号在不同
+// IP 之间也共享次数限制。IP 会先规范化后再计次和存储。
 func Submit(in SubmitInput) (SubmissionResult, error) {
+	if in.Version < 1 {
+		return SubmissionResult{}, h.HttpError(http.StatusBadRequest, "版本号无效")
+	}
 	in.IP = ip_util.Normalize(in.IP)
 	var result SubmissionResult
 	err := store.DB.Transaction(func(tx *gorm.DB) error {
@@ -190,12 +194,8 @@ func Submit(in SubmitInput) (SubmissionResult, error) {
 		if err := checkAccess(&s, in.User); err != nil {
 			return err
 		}
-		if in.Version != s.Version {
-			return h.HttpError(http.StatusConflict, "问卷已更新，请刷新后重新填写")
-		}
-
 		var version labmodels.SurveyVersion
-		if err := tx.Where("survey_id = ? AND version = ?", s.ID, s.Version).First(&version).Error; err != nil {
+		if err := tx.Where("survey_id = ? AND version = ?", s.ID, in.Version).First(&version).Error; err != nil {
 			return err
 		}
 		questions, err := version.ParseQuestions()

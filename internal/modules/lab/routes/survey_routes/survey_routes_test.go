@@ -226,7 +226,8 @@ func createSurvey(t *testing.T, handler http.Handler, body map[string]any) detai
 
 func TestSurveyCRUDAndVersioning(t *testing.T) {
 	resetTables(t)
-	handler := newRouter(t, newUser(t, perm_util.RoleOperator))
+	creator := newUser(t, perm_util.RoleOperator)
+	handler := newRouter(t, creator)
 
 	questions := []map[string]any{
 		{"type": "text", "title": "邮箱", "required": true},
@@ -298,6 +299,13 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	if len(updated.Questions) != 1 || updated.Questions[0].Title != "联系方式" {
 		t.Fatalf("更新后题目不符合预期: %+v", updated.Questions)
 	}
+	var version2 labmodels.SurveyVersion
+	if err := store.DB.Where("survey_id = ? AND version = ?", created.ID, 2).First(&version2).Error; err != nil {
+		t.Fatalf("读取第 2 版失败: %v", err)
+	}
+	if version2.CreatedBy != creator.ID {
+		t.Fatalf("第 2 版 created_by = %d，期望保持为问卷创建者 %d", version2.CreatedBy, creator.ID)
+	}
 
 	// 旧版本仍按快照读取
 	w = do(t, handler, "GET", "/lab-v1/survey/"+id+"?version=1", nil, ipOne)
@@ -368,6 +376,15 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	}
 	if unscoped != 1 {
 		t.Fatalf("软删除行数 = %d，期望 1", unscoped)
+	}
+	var versionCount int64
+	if err := store.DB.Model(&labmodels.SurveyVersion{}).
+		Where("survey_id = ?", created.ID).
+		Count(&versionCount).Error; err != nil {
+		t.Fatalf("查询历史版本失败: %v", err)
+	}
+	if versionCount != 2 {
+		t.Fatalf("软删除后历史版本数 = %d，期望 2", versionCount)
 	}
 
 	// 空列表序列化为 []，不是 null
@@ -883,12 +900,33 @@ func TestSurveyAnswerValidation(t *testing.T) {
 		t.Fatalf("合法答案返回 %d，body=%s", w.Code, w.Body.String())
 	}
 
-	// 问卷更新后旧版本号提交被拒
+	// 填写页加载时取得的版本会固定下来；问卷此后升版不阻止该页面按原版本提交。
+	w := do(t, guest, "GET", path, nil, ipTwo)
+	if w.Code != http.StatusOK {
+		t.Fatalf("更新前获取填写视图返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var loaded fillJSON
+	decodeData(t, w, &loaded)
+	if loaded.Version != 1 {
+		t.Fatalf("更新前填写版本 = %d，期望 1", loaded.Version)
+	}
+
 	if w := do(t, admin, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{"title": "答案校验问卷 v2"}, ipOne); w.Code != http.StatusOK {
 		t.Fatalf("更新问卷返回 %d，body=%s", w.Code, w.Body.String())
 	}
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": valid}, ipTwo); w.Code != http.StatusConflict {
-		t.Fatalf("旧版本提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": loaded.Version, "answers": valid}, ipTwo); w.Code != http.StatusOK {
+		t.Fatalf("按已加载版本提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var oldSubmission labmodels.SurveySubmission
+	if err := store.DB.Order("id DESC").First(&oldSubmission).Error; err != nil {
+		t.Fatalf("读取旧版本提交失败: %v", err)
+	}
+	var oldVersion labmodels.SurveyVersion
+	if err := store.DB.Where("survey_id = ? AND version = ?", created.ID, 1).First(&oldVersion).Error; err != nil {
+		t.Fatalf("读取第 1 版失败: %v", err)
+	}
+	if oldSubmission.VersionID != oldVersion.ID {
+		t.Fatalf("旧页面提交 version_id = %d，期望 %d", oldSubmission.VersionID, oldVersion.ID)
 	}
 	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 2, "answers": valid}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("新版本提交返回 %d，body=%s", w.Code, w.Body.String())
