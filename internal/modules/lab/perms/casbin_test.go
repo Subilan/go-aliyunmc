@@ -48,8 +48,10 @@ func TestEmbeddedPolicyLoads(t *testing.T) {
 		{perm_util.RoleOperator, "/lab-v1/survey", "POST", true},
 		{perm_util.RoleOperator, "/lab-v1/survey/1", "PATCH", true},
 		{perm_util.RoleOperator, "/lab-v1/survey/1/submissions", "GET", true},
+		{perm_util.RoleOperator, "/lab-v1/survey/1/rotate-token", "POST", true},
 		{perm_util.RoleBasic, "/lab-v1/survey", "POST", false},
 		{perm_util.RoleBasic, "/lab-v1/survey/1", "PATCH", false},
+		{perm_util.RoleBasic, "/lab-v1/survey/1/rotate-token", "POST", false},
 	}
 
 	for _, c := range cases {

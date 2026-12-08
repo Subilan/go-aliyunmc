@@ -20,7 +20,7 @@ type Survey struct {
 	Version        int              `gorm:"not null;default:1" json:"version"`
 	Visibility     SurveyVisibility `gorm:"size:16;not null;default:'site'" json:"visibility"`
 	MaxSubmissions int              `gorm:"not null;default:1" json:"max_submissions"`
-	Enabled        bool             `gorm:"not null;default:true;index:idx_surveys_enabled" json:"enabled"`
+	Enabled        bool             `gorm:"not null;index:idx_surveys_enabled" json:"enabled"`
 	PublicToken    string           `gorm:"size:32;not null;uniqueIndex:idx_surveys_public_token" json:"public_token"`
 	CreatedBy      uint             `gorm:"not null" json:"created_by"`
 }

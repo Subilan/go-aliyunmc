@@ -51,6 +51,13 @@ func sessionUser(c *gin.Context, manager *session_util.Manager) (*models.User, e
 	return &user, nil
 }
 
+// destroyBannedSessions 在账号被封禁时清除论坛前台与后台的登录态。
+// 封禁记录在共享 users 表上，各模块在自己的请求上惰性撤销会话。
+func destroyBannedSessions(c *gin.Context) {
+	_ = session.Manager.Destroy(c)
+	_ = session.AdminManager.Destroy(c)
+}
+
 // AdminAuth 要求管理后台登录，并且至少拥有一个 admin.access。
 func AdminAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -66,7 +73,7 @@ func AdminAuth() gin.HandlerFunc {
 		}
 
 		if user.Banned {
-			_ = manager.Destroy(c)
+			destroyBannedSessions(c)
 			c.AbortWithStatusJSON(http.StatusForbidden, h.DetailsF("账号已被封禁"))
 			return
 		}
@@ -95,10 +102,12 @@ func authenticate(manager *session_util.Manager, required bool) gin.HandlerFunc 
 		}
 
 		if user.Banned {
+			destroyBannedSessions(c)
 			if required {
 				c.AbortWithStatusJSON(http.StatusForbidden, h.DetailsF("账号已被封禁"))
 				return
 			}
+			// 可选登录接口按游客继续，会话已在上面清除。
 			c.Next()
 			return
 		}

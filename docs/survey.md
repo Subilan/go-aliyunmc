@@ -1,0 +1,120 @@
+---
+title: 问卷模块
+description: 问卷与版本快照的数据模型、可见性与计次规则、公开填写 token 及管理接口。
+---
+
+# 问卷模块
+
+问卷运行在 lab 模块内，前缀为 `/lab-v1/survey`。管理接口要求 `operator` 角色，填写接口只要求
+可选登录，具体能否填写由问卷的可见性决定。代码位于 `internal/modules/lab/survey/`。
+
+## 数据模型
+
+| 表 | 作用 |
+|---|---|
+| `surveys` | 问卷当前状态：标题、简介、当前版本号、可见性、`max_submissions`、启用状态、公开 token |
+| `survey_versions` | 每次内容变更产生的不可变快照，题目以 JSON 存在 `questions` 列 |
+| `survey_submissions` | 一次提交指向一个版本快照；登录用户记 `user_id`，游客只记 `ip` |
+
+`surveys.title/description/version` 是当前版本的缓存，读取详情与填写页时都以
+`survey_versions` 的快照为准。编辑后历史答案仍能对应当时的题目结构。
+
+## 可见性与计次
+
+| `visibility` | 谁能填写 | 身份 |
+|---|---|---|
+| `site` | 已登录的 lab 用户 | 按 `user_id` |
+| `public` | 任何人，无需登录 | 游客按 `ip`，登录用户仍按 `user_id` |
+
+`max_submissions` 是**每个身份**的提交上限，不是整份问卷的总量：同一用户（或同一 IP 的游客）
+最多提交 `max_submissions` 次，计数覆盖该问卷的所有版本，升版不会重置。登录身份与游客身份
+互不合并，同一账号换设备仍受同一配额限制。
+
+问卷 `enabled = false` 时，填写页与提交都返回 403，管理接口不受影响。
+
+## 版本与提交
+
+- 创建问卷时写入第 1 版快照。
+- `PATCH` 修改标题、简介或题目时，内容确实变化才产生新版本；只改可见性、配额或启用状态不升版。
+- 提交必须携带当前 `version`；版本号过期返回 409「问卷已更新，请刷新后重新填写」。
+- 配额耗尽同样返回 409「已达到最大提交次数」，客户端需按 `details` 文案区分，或直接提示用户。
+- 提交按身份计数在事务内完成，并通过锁定 `surveys` 行串行化，不会超配额写入。
+
+## 公开 token
+
+`public_token` 是 32 位十六进制字符串，随创建生成，是公开填写页的唯一凭证：
+
+```
+GET  /lab-v1/survey/fill/:token
+POST /lab-v1/survey/fill/:token/submissions
+```
+
+token 出现在 URL 路径中，会进入访问日志与浏览器 Referer，应视为可分享的链接凭证，不要放进
+受保护页面之外的敏感上下文。链接外泄时用轮换接口立即失效：
+
+```http
+POST /lab-v1/survey/:id/rotate-token
+```
+
+轮换只更换 token，历史版本与提交不受影响；旧链接从下一次请求起返回 404。该接口仅
+`operator` 可用。
+
+## 管理接口
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /lab-v1/survey` | 分页列表，支持 `keyword`、`enabled`、`limit`、`offset`，附每份问卷的提交总数 |
+| `POST /lab-v1/survey` | 创建问卷并写入第 1 版，请求体含 `title`、`description`、`visibility`、`max_submissions`、`enabled`、`questions` |
+| `GET /lab-v1/survey/:id` | 详情；`?version=N` 读取指定版本快照，省略时返回当前版本 |
+| `PATCH /lab-v1/survey/:id` | 更新；字段全部可选，内容变化产生新版本 |
+| `DELETE /lab-v1/survey/:id` | 软删除，版本与提交保留 |
+| `GET /lab-v1/survey/:id/submissions` | 提交分页列表，支持 `version`、`limit`、`offset` |
+| `POST /lab-v1/survey/:id/rotate-token` | 轮换公开填写 token |
+
+所有管理接口都要求 `operator`，策略见 `internal/modules/lab/perms/policy.csv`。
+
+## 填写接口
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /lab-v1/survey/fill/:token` | 当前版本题目、已用次数与剩余次数；`site` 问卷未登录返回 401 |
+| `POST /lab-v1/survey/fill/:token/submissions` | 提交答案，请求体为 `{"version": 1, "answers": [...]}` |
+
+`answers` 按题目逐条提交：
+
+```json
+{
+  "version": 1,
+  "answers": [
+    {"question_id": "q1", "option_ids": ["o1"]},
+    {"question_id": "q2", "option_ids": ["o2"], "text": "补充内容"},
+    {"question_id": "q3", "text": "文本回答"}
+  ]
+}
+```
+
+题目 ID 为 `q1..qN`、选项 ID 为 `o1..oM`，由服务端按顺序生成，客户端传入的 ID 会被忽略。
+选填题可以不带该项，也可以带一个空对象，两种写法都不会报错。必答题留空返回 400。
+
+## 限制
+
+| 项目 | 上限 |
+|---|---|
+| 标题 / 题目标题 / 选项文本 | 200 字符 |
+| 简介 | 2000 字符 |
+| 题目数 | 100 |
+| 每题选项数 | 100 |
+| 文本答案 | 5000 字符 |
+| 「其它」补充文本 | 500 字符 |
+| 管理列表页大小 | 100 |
+| 提交列表页大小 | 20（每条带完整答案） |
+
+请求体由全局中间件限制为 4 MiB。
+
+## 已知取舍
+
+- 游客按 IP 计次：NAT 后的多个用户共享一个配额；换 IP 即可再次提交。这是公开问卷在不引入账号
+  体系时的取舍。
+- `ClientIP()` 依赖 `base.trusted_proxies` 配置，直连部署时使用对端地址，反向代理后需要显式配置，
+  参见 [配置结构与参数](config.md)。
+- 提交列表响应会随页大小线性增长，因此上限低于其它列表接口。

@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	defaultLimit = 20
-	maxLimit     = 100
+	defaultLimit           = 20
+	maxLimit               = 100
+	maxSubmissionPageLimit = 20
 )
 
 // CreateInput 是创建问卷的输入。标题、简介与题目构成第 1 版。
@@ -127,6 +128,18 @@ func normalizeOffset(offset int) int {
 	return offset
 }
 
+// normalizeSubmissionLimit 为提交列表单独收敛页大小：每条提交都带完整答案，
+// 页越大响应体越接近请求体上限。
+func normalizeSubmissionLimit(limit int) int {
+	if limit <= 0 {
+		return defaultLimit
+	}
+	if limit > maxSubmissionPageLimit {
+		return maxSubmissionPageLimit
+	}
+	return limit
+}
+
 // Create 创建问卷并写入第 1 版快照。
 func Create(in CreateInput) (Detail, error) {
 	title, err := normalizeTitle(in.Title)
@@ -200,7 +213,7 @@ func Create(in CreateInput) (Detail, error) {
 			Version:        1,
 			Visibility:     visibility,
 			MaxSubmissions: maxSubmissions,
-			Enabled:        enabled,
+			Enabled:        s.Enabled,
 			PublicToken:    s.PublicToken,
 			Questions:      questions,
 			CreatedAt:      s.CreatedAt,
@@ -246,32 +259,29 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 		}
 
 		if in.Title != nil || in.Description != nil || in.Questions != nil {
-			title := current.Title
+			next := labmodels.SurveyVersion{
+				SurveyID:    s.ID,
+				Version:     s.Version + 1,
+				Title:       current.Title,
+				Description: current.Description,
+				// 未提供题目时复用当前版本的原始 JSON，避免丢失字段。
+				Questions: current.Questions,
+				CreatedBy: s.CreatedBy,
+				CreatedAt: time.Now(),
+			}
 			if in.Title != nil {
 				normalized, err := normalizeTitle(*in.Title)
 				if err != nil {
 					return err
 				}
-				title = normalized
+				next.Title = normalized
 			}
-			description := current.Description
 			if in.Description != nil {
 				normalized, err := normalizeDescription(*in.Description)
 				if err != nil {
 					return err
 				}
-				description = normalized
-			}
-
-			next := labmodels.SurveyVersion{
-				SurveyID:    s.ID,
-				Version:     s.Version + 1,
-				Title:       title,
-				Description: description,
-				// 未提供题目时复用当前版本的原始 JSON，避免丢失字段。
-				Questions: current.Questions,
-				CreatedBy: s.CreatedBy,
-				CreatedAt: time.Now(),
+				next.Description = normalized
 			}
 			if in.Questions != nil {
 				questions, err := normalizeQuestions(*in.Questions)
@@ -282,14 +292,18 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 					return err
 				}
 			}
-			if err := tx.Create(&next).Error; err != nil {
-				return err
-			}
 
-			s.Version = next.Version
-			s.Title = next.Title
-			s.Description = next.Description
-			current = next
+			// 内容没有实际变化时不产生新版本，避免作废正在进行的填写。
+			if next.Title != current.Title || next.Description != current.Description || next.Questions != current.Questions {
+				if err := tx.Create(&next).Error; err != nil {
+					return err
+				}
+
+				s.Version = next.Version
+				s.Title = next.Title
+				s.Description = next.Description
+				current = next
+			}
 		}
 
 		if in.Visibility != nil {
@@ -440,6 +454,45 @@ func List(q ListQuery) ([]Listed, int64, error) {
 	}
 
 	return items, total, nil
+}
+
+// RotateToken 生成新的公开填写 token 并返回最新详情。
+// 旧链接立即失效，历史版本与提交不受影响。
+func RotateToken(id uint) (Detail, error) {
+	token, err := newPublicToken()
+	if err != nil {
+		return Detail{}, err
+	}
+
+	var detail Detail
+	err = store.DB.Transaction(func(tx *gorm.DB) error {
+		var s labmodels.Survey
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&s, id).Error; err != nil {
+			return err
+		}
+
+		var current labmodels.SurveyVersion
+		if err := tx.Where("survey_id = ? AND version = ?", s.ID, s.Version).First(&current).Error; err != nil {
+			return err
+		}
+
+		s.PublicToken = token
+		if err := tx.Save(&s).Error; err != nil {
+			return err
+		}
+
+		built, err := buildDetail(&s, &current)
+		if err != nil {
+			return err
+		}
+		detail = built
+		return nil
+	})
+	if err != nil {
+		return Detail{}, err
+	}
+
+	return detail, nil
 }
 
 // Delete 软删除问卷。版本与提交保留，历史数据仍可追溯。

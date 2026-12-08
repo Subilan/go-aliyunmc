@@ -465,12 +465,23 @@ func TestForumE2E(t *testing.T) {
 		t.Fatalf("user reply thread title = %v", title)
 	}
 
-	// 封禁：写操作立即 403，解封后恢复。
+	// 封禁：会话立即失效并被清除，且无法重新登录；解封后重新登录恢复。
 	adminClient.mustDo(http.MethodPost, fmt.Sprintf("/forum-v1/admin/users/%d/ban", member.ID), nil, http.StatusOK)
 	memberClient.mustDo(http.MethodPost, "/forum-v1/threads", map[string]any{
 		"boardId": boardID, "title": "封禁后", "contentHtml": "<p>x</p>",
 	}, http.StatusForbidden)
+	// 上一次 403 已清除 session cookie，后续请求按游客处理。
+	memberClient.mustDo(http.MethodPost, "/forum-v1/threads", map[string]any{
+		"boardId": boardID, "title": "封禁后 2", "contentHtml": "<p>x</p>",
+	}, http.StatusUnauthorized)
+	// 封禁期间无法登录。
+	memberClient.mustDo(http.MethodPost, "/forum-v1/auth/login", map[string]any{
+		"username": "member", "password": "password", "remember": true,
+	}, http.StatusForbidden)
 	adminClient.mustDo(http.MethodPost, fmt.Sprintf("/forum-v1/admin/users/%d/unban", member.ID), nil, http.StatusOK)
+	memberClient.mustDo(http.MethodPost, "/forum-v1/auth/login", map[string]any{
+		"username": "member", "password": "password", "remember": true,
+	}, http.StatusOK)
 
 	// allow_guest_read：关掉后公开读接口 401，/site 仍可访问。
 	adminClient.mustDo(http.MethodPut, "/forum-v1/admin/settings", map[string]any{

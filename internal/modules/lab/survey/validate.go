@@ -141,8 +141,8 @@ func normalizeAnswers(questions []labmodels.SurveyQuestion, answers []labmodels.
 	out := make([]labmodels.SurveyAnswer, 0, len(questions))
 	for i := range questions {
 		question := &questions[i]
-		answer, answered := provided[question.ID]
-		normalized, err := normalizeAnswer(question, answer, answered)
+		answer := provided[question.ID]
+		normalized, err := normalizeAnswer(question, answer)
 		if err != nil {
 			return nil, err
 		}
@@ -156,12 +156,12 @@ func normalizeAnswers(questions []labmodels.SurveyQuestion, answers []labmodels.
 
 // normalizeAnswer 校验单题答案。返回 nil 表示该题未作答且不必作答，
 // 这个答案会被丢弃。
-func normalizeAnswer(question *labmodels.SurveyQuestion, answer labmodels.SurveyAnswer, answered bool) (*labmodels.SurveyAnswer, error) {
+func normalizeAnswer(question *labmodels.SurveyQuestion, answer labmodels.SurveyAnswer) (*labmodels.SurveyAnswer, error) {
 	text := strings.TrimSpace(answer.Text)
 	empty := len(answer.OptionIDs) == 0 && text == ""
 
 	if empty {
-		if !answered && !question.Required {
+		if !question.Required {
 			return nil, nil
 		}
 		return nil, h.HttpError(http.StatusBadRequest, fmt.Sprintf("题目 %q 为必答题", question.Title))

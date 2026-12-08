@@ -21,7 +21,7 @@ func Auth() gin.HandlerFunc {
 }
 
 // OptionalAuth 尝试解析 lab 登录态，游客继续访问。
-// session 指向的用户不存在时清除登录态；已封禁账号直接 403。
+// session 指向的用户不存在时清除登录态；已封禁账号清除登录态并直接 403。
 func OptionalAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, err := optionalSessionUser(c)
@@ -34,6 +34,9 @@ func OptionalAuth() gin.HandlerFunc {
 			return
 		}
 		if user.Banned {
+			// 封禁即失效登录态：销毁 session 后本次仍返回 403，
+			// 后续请求按游客处理，可正常填写公开问卷。
+			_ = session.Manager.Destroy(c)
 			c.AbortWithStatusJSON(http.StatusForbidden, h.DetailsF("账号已被封禁"))
 			return
 		}

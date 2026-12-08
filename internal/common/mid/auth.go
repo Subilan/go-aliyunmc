@@ -31,6 +31,8 @@ func Auth(manager *session_util.Manager) gin.HandlerFunc {
 		}
 
 		if user.Banned {
+			// 封禁即失效登录态：先销毁 session，避免出现“被封禁且无法登出”的状态。
+			_ = manager.Destroy(c)
 			c.JSON(http.StatusForbidden, gin.H{"error": "账号已被封禁"})
 			c.Abort()
 			return

@@ -246,7 +246,7 @@ func ListSubmissions(q SubmissionsQuery) ([]SubmissionView, int64, error) {
 	var rows []labmodels.SurveySubmission
 	if err := base.
 		Order("id DESC").
-		Limit(normalizeLimit(q.Limit)).
+		Limit(normalizeSubmissionLimit(q.Limit)).
 		Offset(normalizeOffset(q.Offset)).
 		Find(&rows).Error; err != nil {
 		return nil, 0, err

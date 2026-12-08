@@ -24,6 +24,7 @@ func Bind(router *gin.RouterGroup) {
 		admin.GET("/survey/:id", h.Q(HandleDetail))
 		admin.PATCH("/survey/:id", h.B(HandleUpdate))
 		admin.DELETE("/survey/:id", h.G(HandleDelete))
+		admin.POST("/survey/:id/rotate-token", h.G(HandleRotateToken))
 		admin.GET("/survey/:id/submissions", h.Q(HandleSubmissions))
 	}
 
@@ -155,6 +156,20 @@ func HandleDelete(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	return nil, nil
+}
+
+// HandleRotateToken 轮换公开填写 token，旧链接立即失效。
+func HandleRotateToken(c *gin.Context) (any, error) {
+	id, err := paramID(c)
+	if err != nil {
+		return nil, err
+	}
+
+	detail, err := survey.RotateToken(id)
+	if err != nil {
+		return nil, err
+	}
+	return detail, nil
 }
 
 type submissionsQuery struct {

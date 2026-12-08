@@ -314,6 +314,20 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 		t.Fatalf("停用后版本/状态不符合预期: %+v", disabled)
 	}
 
+	// 内容未变化时不产生新版本
+	w = do(t, handler, "PATCH", "/lab-v1/survey/"+id, map[string]any{
+		"title":     disabled.Title,
+		"questions": []map[string]any{{"type": "text", "title": "联系方式", "required": true}},
+	}, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("无变化更新返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var unchanged detailJSON
+	decodeData(t, w, &unchanged)
+	if unchanged.Version != 2 || unchanged.Title != disabled.Title {
+		t.Fatalf("无变化更新后版本/标题不符合预期: %+v", unchanged)
+	}
+
 	// token 各不相同
 	second := createSurvey(t, handler, map[string]any{
 		"title":     "第二份问卷",
@@ -645,8 +659,8 @@ func TestSurveyAnswerValidation(t *testing.T) {
 			{"question_id": "q2", "option_ids": []string{"o1"}},
 		},
 		"未知选项": {
-			{"question_id": "q1", "option_ids": []string{"o9"}},
-			{"question_id": "q2", "option_ids": []string{"o1"}},
+			{"question_id": "q1", "option_ids": []string{"o1"}},
+			{"question_id": "q2", "option_ids": []string{"o1", "o9"}},
 			{"question_id": "q3", "text": "备注内容"},
 		},
 		"重复题目": {
@@ -693,5 +707,207 @@ func TestSurveyAnswerValidation(t *testing.T) {
 	}
 	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 2, "answers": valid}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("新版本提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSurveyCreateDisabled(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	guest := newRouter(t, nil)
+
+	created := createSurvey(t, admin, map[string]any{
+		"title":           "未开放的问卷",
+		"visibility":      "public",
+		"enabled":         false,
+		"max_submissions": 1,
+		"questions":       multipleChoiceQuestions(),
+	})
+	if created.Enabled {
+		t.Fatal("创建响应 enabled = true，期望 false")
+	}
+
+	var row labmodels.Survey
+	if err := store.DB.First(&row, created.ID).Error; err != nil {
+		t.Fatalf("读取问卷失败: %v", err)
+	}
+	if row.Enabled {
+		t.Fatal("创建的停用状态未落库")
+	}
+
+	if w := do(t, guest, "GET", "/lab-v1/survey/fill/"+created.PublicToken, nil, ipOne); w.Code != http.StatusForbidden {
+		t.Fatalf("停用问卷填写返回 %d，期望 403，body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSurveyOptionalQuestionBlank(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	guest := newRouter(t, nil)
+
+	created := createSurvey(t, admin, map[string]any{
+		"title":           "选填题问卷",
+		"visibility":      "public",
+		"max_submissions": 1,
+		"questions": []map[string]any{
+			{
+				"type": "single", "title": "单选", "required": true,
+				"options": []map[string]any{{"label": "是"}, {"label": "否"}},
+			},
+			{"type": "text", "title": "备注", "required": false},
+		},
+	})
+	path := "/lab-v1/survey/fill/" + created.PublicToken
+
+	// 前端按题目逐条提交时，选填题会带一个空答案对象。
+	answers := []map[string]any{
+		{"question_id": "q1", "option_ids": []string{"o1"}},
+		{"question_id": "q2", "option_ids": []string{}, "text": "   "},
+	}
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("选填空答案返回 %d，期望 200，body=%s", w.Code, w.Body.String())
+	}
+
+	var submission labmodels.SurveySubmission
+	if err := store.DB.Order("id").First(&submission).Error; err != nil {
+		t.Fatalf("读取提交失败: %v", err)
+	}
+	var stored []labmodels.SurveyAnswer
+	if err := json.Unmarshal([]byte(submission.Answers), &stored); err != nil {
+		t.Fatalf("解析答案失败: %v", err)
+	}
+	if len(stored) != 1 || stored[0].QuestionID != "q1" {
+		t.Fatalf("空答案应被丢弃，实际 %+v", stored)
+	}
+}
+
+func TestSurveyQuotaAcrossVersions(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	guest := newRouter(t, nil)
+
+	created := createSurvey(t, admin, map[string]any{
+		"title":           "跨版本配额",
+		"visibility":      "public",
+		"max_submissions": 1,
+		"questions":       multipleChoiceQuestions(),
+	})
+	path := "/lab-v1/survey/fill/" + created.PublicToken
+	answers := []map[string]any{
+		{"question_id": "q1", "option_ids": []string{"o1"}},
+		{"question_id": "q2", "option_ids": []string{"o1"}},
+	}
+
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("首次提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	if w := do(t, admin, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{"title": "跨版本配额 v2"}, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("更新问卷返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	// 配额按身份统计，不随版本重置。
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 2, "answers": answers}, ipOne); w.Code != http.StatusConflict {
+		t.Fatalf("跨版本第二次提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+	}
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 2, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+		t.Fatalf("换 IP 提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSurveyRotateToken(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	guest := newRouter(t, nil)
+
+	created := createSurvey(t, admin, map[string]any{
+		"title":      "可轮换 token 的问卷",
+		"visibility": "public",
+		"questions":  multipleChoiceQuestions(),
+	})
+	oldPath := "/lab-v1/survey/fill/" + created.PublicToken
+
+	if w := do(t, guest, "GET", oldPath, nil, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("轮换前填写返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	w := do(t, admin, "POST", "/lab-v1/survey/"+fmt.Sprint(created.ID)+"/rotate-token", nil, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("轮换返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var rotated detailJSON
+	decodeData(t, w, &rotated)
+	if rotated.PublicToken == created.PublicToken || len(rotated.PublicToken) != 32 {
+		t.Fatalf("新 token 不符合预期: %q", rotated.PublicToken)
+	}
+
+	if w := do(t, guest, "GET", oldPath, nil, ipOne); w.Code != http.StatusNotFound {
+		t.Fatalf("旧链接返回 %d，期望 404", w.Code)
+	}
+	if w := do(t, guest, "GET", "/lab-v1/survey/fill/"+rotated.PublicToken, nil, ipTwo); w.Code != http.StatusOK {
+		t.Fatalf("新链接填写返回 %d，body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSurveyBannedUserForcedLogout(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	created := createSurvey(t, admin, map[string]any{
+		"title":           "公开问卷",
+		"visibility":      "public",
+		"max_submissions": 2,
+		"questions":       multipleChoiceQuestions(),
+	})
+
+	user := newUser(t, perm_util.RoleBasic)
+
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	if err := engine.SetTrustedProxies(nil); err != nil {
+		t.Fatalf("设置可信代理失败: %v", err)
+	}
+	engine.GET("/seed", func(c *gin.Context) {
+		session.Manager.Set(c, session_util.KeyUserId, user.ID)
+		c.Status(http.StatusOK)
+	})
+	Bind(engine.Group("/lab-v1"))
+	handler := session.Manager.LoadAndSave(engine)
+
+	seed := httptest.NewRecorder()
+	seedReq, _ := http.NewRequest("GET", "/seed", nil)
+	handler.ServeHTTP(seed, seedReq)
+	var cookie *http.Cookie
+	for _, c := range seed.Result().Cookies() {
+		if c.Name == session.CookieName {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("未拿到 lab session cookie")
+	}
+
+	fillPath := "/lab-v1/survey/fill/" + created.PublicToken
+	fill := func() int {
+		req, _ := http.NewRequest("GET", fillPath, nil)
+		req.RemoteAddr = ipOne
+		req.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	if code := fill(); code != http.StatusOK {
+		t.Fatalf("登录用户填写返回 %d，期望 200", code)
+	}
+
+	if err := store.DB.Model(&models.User{}).Where("id = ?", user.ID).Update("banned", true).Error; err != nil {
+		t.Fatalf("封禁用户失败: %v", err)
+	}
+
+	if code := fill(); code != http.StatusForbidden {
+		t.Fatalf("封禁用户填写返回 %d，期望 403", code)
+	}
+	// 封禁即强制登出：旧 cookie 已失效，下一次请求按游客放行。
+	if code := fill(); code != http.StatusOK {
+		t.Fatalf("强制登出后填写返回 %d，期望 200", code)
 	}
 }
