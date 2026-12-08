@@ -167,6 +167,7 @@ type fillJSON struct {
 	Title          string         `json:"title"`
 	Description    string         `json:"description"`
 	Version        int            `json:"version"`
+	Visibility     string         `json:"visibility"`
 	Skin           string         `json:"skin"`
 	Questions      []questionJSON `json:"questions"`
 	MaxSubmissions int            `json:"max_submissions"`
@@ -479,6 +480,9 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	}
 	if fill.Skin != "glass" {
 		t.Fatalf("填写视图皮肤 = %q，期望 glass", fill.Skin)
+	}
+	if fill.Visibility != "public" {
+		t.Fatalf("填写视图可见性 = %q，期望 public", fill.Visibility)
 	}
 
 	answers := []map[string]any{

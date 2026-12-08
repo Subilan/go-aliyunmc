@@ -42,7 +42,7 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 | `glass` | 官网风格的深色玻璃拟态整页皮肤，使用像素标题与大字号 |
 
 皮肤属于设置字段，`PATCH` 切换时不产生新版本，也不会作废正在进行的填写；下一次打开填写页立即生效。
-填写接口会在 `GET /lab-v1/survey/fill/:token` 的响应里带上 `skin`，客户端据此选择页面皮肤。
+填写接口会在 `GET /lab-v1/survey/fill/:token` 的响应里带上 `skin` 与 `visibility`，客户端据此选择页面皮肤，并区分公开问卷（`public`，无需登录）与站内问卷（`site`）。
 
 ## 版本与提交
 
@@ -89,7 +89,7 @@ POST /lab-v1/survey/:id/rotate-token
 
 | 方法与路径 | 说明 |
 |---|---|
-| `GET /lab-v1/survey/fill/:token` | 当前版本题目、皮肤、已用次数与剩余次数；`site` 问卷未登录返回 401 |
+| `GET /lab-v1/survey/fill/:token` | 当前版本题目、可见性、皮肤、已用次数与剩余次数；`site` 问卷未登录返回 401 |
 | `POST /lab-v1/survey/fill/:token/submissions` | 提交答案，请求体为 `{"version": 1, "answers": [...]}` |
 
 `answers` 按题目逐条提交：
