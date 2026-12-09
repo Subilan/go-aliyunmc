@@ -1,4 +1,4 @@
-package user_routes
+package turnstile
 
 import (
 	"errors"
@@ -7,19 +7,19 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/config"
 	"github.com/Subilan/go-aliyunmc/internal/common/h"
 	"github.com/Subilan/go-aliyunmc/internal/common/log_util"
-	"github.com/Subilan/go-aliyunmc/internal/common/turnstile"
 
 	"github.com/gin-gonic/gin"
 )
 
-// verifyTurnstile 在现有登录/注册处理逻辑之前增加 Turnstile 校验。
-func verifyTurnstile(c *gin.Context, token, action string) error {
+// VerifyRequest 按当前配置校验请求携带的 Turnstile Token。
+// Turnstile 未启用时直接放行；启用时在调用方原有处理逻辑之前执行校验。
+func VerifyRequest(c *gin.Context, token, action string) error {
 	cfg := config.Get().Turnstile
 	if !cfg.Enabled {
 		return nil
 	}
 
-	err := turnstile.New(cfg.Secret, cfg.AllowedHostnames).Verify(
+	err := New(cfg.Secret, cfg.AllowedHostnames).Verify(
 		c.Request.Context(),
 		token,
 		c.ClientIP(),
@@ -28,9 +28,9 @@ func verifyTurnstile(c *gin.Context, token, action string) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, turnstile.ErrMissingToken):
+	case errors.Is(err, ErrMissingToken):
 		return h.HttpError(http.StatusBadRequest, "请完成人机验证")
-	case errors.Is(err, turnstile.ErrVerificationFailed):
+	case errors.Is(err, ErrVerificationFailed):
 		return h.HttpError(http.StatusForbidden, "人机验证失败，请刷新后重试")
 	default:
 		log_util.Error("Turnstile Siteverify 请求失败: %v", err)

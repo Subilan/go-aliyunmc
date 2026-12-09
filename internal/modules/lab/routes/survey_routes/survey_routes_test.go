@@ -665,6 +665,34 @@ func TestSurveyTextQuestionConstraints(t *testing.T) {
 	}
 }
 
+func TestSurveySubmitRequiresTurnstileWhenEnabled(t *testing.T) {
+	resetTables(t)
+	previous := config.Get()
+	config.Set(&config.Config{Turnstile: config.Turnstile{
+		Enabled:          true,
+		Secret:           "test-secret",
+		AllowedHostnames: []string{"seatide.net"},
+	}})
+	t.Cleanup(func() { config.Set(previous) })
+
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	guest := newRouter(t, nil)
+	created := createSurvey(t, admin, map[string]any{
+		"title":      "需要人机验证的问卷",
+		"visibility": "public",
+		"questions":  []map[string]any{{"type": "text", "title": "备注"}},
+	})
+	path := "/lab-v1/survey/fill/" + created.PublicToken + "/submissions"
+
+	w := do(t, guest, http.MethodPost, path, map[string]any{
+		"version": created.Version,
+		"answers": []map[string]any{{"question_id": "q1", "text": "测试回答"}},
+	}, ipOne)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "请完成人机验证") {
+		t.Fatalf("缺少 Turnstile Token 应返回 400，得到 %d，body=%s", w.Code, w.Body.String())
+	}
+}
+
 func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	resetTables(t)
 	admin := newRouter(t, newUser(t, perm_util.RoleOperator))

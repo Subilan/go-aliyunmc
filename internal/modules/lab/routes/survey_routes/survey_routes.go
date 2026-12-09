@@ -5,6 +5,7 @@ import (
 
 	"github.com/Subilan/go-aliyunmc/internal/common/context_util"
 	"github.com/Subilan/go-aliyunmc/internal/common/h"
+	"github.com/Subilan/go-aliyunmc/internal/common/turnstile"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/mid"
 	labmodels "github.com/Subilan/go-aliyunmc/internal/modules/lab/models"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/survey"
@@ -215,13 +216,18 @@ func HandleFill(c *gin.Context) (any, error) {
 }
 
 type submitRequest struct {
-	Version int64                    `json:"version"`
-	Answers []labmodels.SurveyAnswer `json:"answers"`
+	Version             int64                    `json:"version"`
+	Answers             []labmodels.SurveyAnswer `json:"answers"`
+	CFTurnstileResponse string                   `json:"cf-turnstile-response"`
 }
 
 // HandleSubmit 提交答案。登录状态影响可见性与是否记录 user_id；计次按 IP 与登录账号
 // 两个维度共享配额。
 func HandleSubmit(req submitRequest, c *gin.Context) (any, error) {
+	if err := turnstile.VerifyRequest(c, req.CFTurnstileResponse, "survey_submit"); err != nil {
+		return nil, err
+	}
+
 	user, ok := context_util.GetUser(c)
 	if !ok {
 		user = nil

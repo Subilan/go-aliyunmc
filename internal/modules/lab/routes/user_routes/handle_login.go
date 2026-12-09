@@ -9,6 +9,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/session_util"
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
+	"github.com/Subilan/go-aliyunmc/internal/common/turnstile"
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/session"
 
 	"github.com/gin-gonic/gin"
@@ -21,7 +22,7 @@ var dummyPasswordHash = []byte("$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad6
 
 // HandleLogin 用户登录处理函数
 func HandleLogin(req LoginRequest, c *gin.Context) (any, error) {
-	if err := verifyTurnstile(c, req.CFTurnstileResponse, "login"); err != nil {
+	if err := turnstile.VerifyRequest(c, req.CFTurnstileResponse, "login"); err != nil {
 		return nil, err
 	}
 

@@ -9,6 +9,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/common/perm_util"
 	"github.com/Subilan/go-aliyunmc/internal/common/store"
 	"github.com/Subilan/go-aliyunmc/internal/common/store/models"
+	"github.com/Subilan/go-aliyunmc/internal/common/turnstile"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
@@ -23,7 +24,7 @@ var (
 
 // HandleRegister 用户注册处理函数
 func HandleRegister(req RegisterRequest, c *gin.Context) (any, error) {
-	if err := verifyTurnstile(c, req.CFTurnstileResponse, "register"); err != nil {
+	if err := turnstile.VerifyRequest(c, req.CFTurnstileResponse, "register"); err != nil {
 		return nil, err
 	}
 
