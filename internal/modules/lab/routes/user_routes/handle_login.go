@@ -21,6 +21,10 @@ var dummyPasswordHash = []byte("$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad6
 
 // HandleLogin 用户登录处理函数
 func HandleLogin(req LoginRequest, c *gin.Context) (any, error) {
+	if err := verifyTurnstile(c, req.CFTurnstileResponse, "login"); err != nil {
+		return nil, err
+	}
+
 	// 检查是否已登录，防止重复登录
 	if _, exists := session.Manager.GetUserID(c); exists {
 		return nil, h.HttpError(http.StatusBadRequest, "你已经登录了")

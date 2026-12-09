@@ -41,6 +41,7 @@ func TestSectionPaths(t *testing.T) {
 		"[monitors.whitelist_names]",
 		"[samplers]", "[samplers.balance]", "[samplers.system_metrics]",
 		"[forum]", "[forum.rate_limit]",
+		"[turnstile]",
 	}
 
 	slices.Sort(got)

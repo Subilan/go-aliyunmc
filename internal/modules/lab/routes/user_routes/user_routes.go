@@ -9,15 +9,17 @@ import (
 
 // RegisterRequest 用户注册请求
 type RegisterRequest struct {
-	Username string `json:"username" binding:"required"`
-	Password string `json:"password" binding:"required"`
+	Username            string `json:"username" binding:"required"`
+	Password            string `json:"password" binding:"required"`
+	CFTurnstileResponse string `json:"cf-turnstile-response"`
 }
 
 // LoginRequest 用户登录请求
 type LoginRequest struct {
-	Username string `json:"username" binding:"required"`
-	Password string `json:"password" binding:"required"`
-	Remember bool   `json:"remember"`
+	Username            string `json:"username" binding:"required"`
+	Password            string `json:"password" binding:"required"`
+	Remember            bool   `json:"remember"`
+	CFTurnstileResponse string `json:"cf-turnstile-response"`
 }
 
 // Bind 注册用户路由

@@ -228,6 +228,14 @@ sample_interval_sec = 300
 # 实例CPU与内存占用采样间隔（秒）
 sample_interval_sec = 60
 
+[turnstile]
+# 是否校验登录、注册请求中的 Cloudflare Turnstile Token
+enabled = false
+# Widget Secret Key；启用时必填。生产环境建议只写在部署机的 config.toml 中
+# secret = ''
+# Siteverify 返回的页面主机名白名单。生产环境不要包含 localhost 或 127.0.0.1
+allowed_hostnames = []
+
 [forum]
 # 上传文件根目录；留空表示 $STATE_DIR/state/forum/uploads
 upload_dir = ''

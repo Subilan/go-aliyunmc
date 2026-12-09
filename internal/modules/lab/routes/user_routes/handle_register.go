@@ -23,6 +23,10 @@ var (
 
 // HandleRegister 用户注册处理函数
 func HandleRegister(req RegisterRequest, c *gin.Context) (any, error) {
+	if err := verifyTurnstile(c, req.CFTurnstileResponse, "register"); err != nil {
+		return nil, err
+	}
+
 	if err := validatePasswordFormat(req.Password); err != nil {
 		return nil, err
 	}
