@@ -20,7 +20,7 @@ func Whitelisted() gin.HandlerFunc {
 		}
 
 		if user.WhitelistUUID == nil {
-			c.JSON(http.StatusForbidden, h.DetailsF("未绑定游戏账号"))
+			c.JSON(http.StatusForbidden, h.DetailsF("你尚未绑定白名单，无法使用此功能"))
 			c.Abort()
 			return
 		}
