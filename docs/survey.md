@@ -1,6 +1,6 @@
 ---
 title: 问卷模块
-description: 问卷与版本快照的数据模型、可见性与计次规则、公开填写 token 及管理接口。
+description: 问卷数据模型、可见性与计次、公开 token/slug 及管理接口。
 ---
 
 # 问卷模块
@@ -12,7 +12,7 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 
 | 表 | 作用 |
 |---|---|
-| `surveys` | 问卷当前状态：标题、简介、当前版本发布时间戳、可见性、`max_submissions`、启用状态、填写页皮肤、公开 token |
+| `surveys` | 问卷当前状态：标题、简介、当前版本发布时间戳、可见性、`max_submissions`、启用状态、填写页皮肤、公开 token、可选 slug |
 | `survey_versions` | 每次实质内容变更产生的永久快照，题目以 JSON 存在 `questions` 列 |
 | `survey_submissions` | 一次提交指向一个版本快照；登录用户额外记 `user_id`，IP 与登录账号共同参与计次，`deleted_at` 标记软删除 |
 
@@ -47,7 +47,7 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 | `glass` | 官网风格的深色玻璃拟态整页皮肤，使用像素标题与大字号 |
 
 皮肤属于设置字段，`PATCH` 切换时不产生新版本，也不会作废正在进行的填写；下一次打开填写页立即生效。
-填写接口会在 `GET /lab-v1/survey/fill/:token` 的响应里带上 `skin` 与 `visibility`，客户端据此选择页面皮肤，并区分公开问卷（`public`，无需登录）与站内问卷（`site`）。
+填写接口会在 `GET /lab-v1/survey/fill/:identifier` 的响应里带上 `skin` 与 `visibility`，客户端据此选择页面皮肤，并区分公开问卷（`public`，无需登录）与站内问卷（`site`）。
 
 ## 版本与提交
 
@@ -62,14 +62,23 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 - 版本历史永久保留，`GET /lab-v1/survey/:id?version=<timestamp>` 可读取任意历史版本；详情响应中的
   `versions` 按发布时间倒序列出全部版本，提交记录也保留版本时间戳。
 
-## 公开 token
+## 公开访问标识
 
-`public_token` 是 32 位十六进制字符串，随创建生成，是公开填写页的唯一凭证：
+`public_token` 是 32 位十六进制字符串，随创建生成，始终可以访问填写页。问卷还可以设置可选的
+`slug` 别名，让同一份问卷同时拥有便于分享的语义化地址：
 
 ```
-GET  /lab-v1/survey/fill/:token
-POST /lab-v1/survey/fill/:token/submissions
+GET  /lab-v1/survey/fill/:identifier
+POST /lab-v1/survey/fill/:identifier/submissions
 ```
+
+`:identifier` 可以是该问卷的 `public_token` 或 `slug`。slug 只允许 ASCII 英文字母、数字、横线
+和下划线，长度 1～64；大小写可输入，但唯一性由数据库按不区分大小写判断。slug 全局不可重复，
+也不能与任何问卷的 token 相同。两个命名空间保持不相交，避免同一路径对应两份问卷。
+
+slug 是设置字段，修改或删除不会产生新版本，也不会改变 token、历史提交或配额。通过
+`PATCH /lab-v1/survey/:id` 设置新值；传 `null` 或空字符串删除别名。删除后旧 slug 立即返回 404，
+该别名可被其它问卷使用，原 token 继续可访问。
 
 token 出现在 URL 路径中，会进入访问日志与浏览器 Referer，应视为可分享的链接凭证，不要放进
 受保护页面之外的敏感上下文。链接外泄时用轮换接口立即失效：
@@ -78,7 +87,7 @@ token 出现在 URL 路径中，会进入访问日志与浏览器 Referer，应�
 POST /lab-v1/survey/:id/rotate-token
 ```
 
-轮换只更换 token，历史版本与提交不受影响；旧链接从下一次请求起返回 404。该接口仅
+轮换只更换 token，不改变 slug、历史版本或提交；旧 token 链接从下一次请求起返回 404。该接口仅
 `operator` 可用。
 
 ## 管理接口
@@ -86,9 +95,9 @@ POST /lab-v1/survey/:id/rotate-token
 | 方法与路径 | 说明 |
 |---|---|
 | `GET /lab-v1/survey` | 分页列表，支持 `keyword`、`enabled`、`limit`、`offset`，附每份问卷的提交总数 |
-| `POST /lab-v1/survey` | 创建问卷并写入首个时间戳版本，请求体含 `title`、`description`、`visibility`、`max_submissions`、`enabled`、`skin`、`questions` |
+| `POST /lab-v1/survey` | 创建问卷并写入首个时间戳版本，请求体含 `title`、`description`、`visibility`、`max_submissions`、`enabled`、`skin`、可选 `slug`、`questions` |
 | `GET /lab-v1/survey/:id` | 详情；`?version=<timestamp>` 读取指定版本快照，省略时返回当前版本，并附全部版本时间戳 |
-| `PATCH /lab-v1/survey/:id` | 更新；字段全部可选，内容变化产生新版本 |
+| `PATCH /lab-v1/survey/:id` | 更新；字段全部可选，内容变化产生新版本，`slug: null` 删除别名 |
 | `DELETE /lab-v1/survey/:id` | 软删除，版本与提交保留 |
 | `GET /lab-v1/survey/:id/submissions` | 提交分页列表，支持版本发布时间戳 `version`、`limit`、`offset` |
 | `DELETE /lab-v1/survey/:id/submissions/:submission_id` | 软删除一条提交，并从提交列表、统计与 quota 计数中排除 |
@@ -100,8 +109,8 @@ POST /lab-v1/survey/:id/rotate-token
 
 | 方法与路径 | 说明 |
 |---|---|
-| `GET /lab-v1/survey/fill/:token` | 当前版本题目、可见性、皮肤、已用次数与剩余次数；`site` 问卷未登录返回 401 |
-| `POST /lab-v1/survey/fill/:token/submissions` | 提交答案，请求体为 `{"version": <timestamp>, "answers": [...]}` |
+| `GET /lab-v1/survey/fill/:identifier` | 按 token 或 slug 获取当前版本题目、可见性、皮肤、已用次数与剩余次数；`site` 问卷未登录返回 401 |
+| `POST /lab-v1/survey/fill/:identifier/submissions` | 按 token 或 slug 提交答案，请求体为 `{"version": <timestamp>, "answers": [...]}` |
 
 填写页不会把已填内容写入本地存储，也不做草稿恢复。页面提交前重载或关闭时由浏览器弹出确认；
 确认后重新加载会取得问卷当时的最新版本，并从未填写状态开始。
@@ -161,6 +170,7 @@ POST /lab-v1/survey/:id/rotate-token
 | 文本题正则 | 500 字符 |
 | 文本题长度上限配置 | 5000 字符 |
 | 「其它」补充文本 | 500 字符 |
+| slug | 64 字符 |
 | 管理列表页大小 | 100 |
 | 提交列表页大小 | 20（每条带完整答案） |
 

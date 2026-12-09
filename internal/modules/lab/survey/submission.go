@@ -52,11 +52,11 @@ type SubmissionResult struct {
 // 都会计入；User 为 nil 时只按 IP 计次。IP 可以是带端口或 IPv6 zone 的原始值，
 // Submit 会先规范化。
 type SubmitInput struct {
-	Token   string
-	Version int64
-	Answers []labmodels.SurveyAnswer
-	User    *models.User
-	IP      string
+	Identifier string
+	Version    int64
+	Answers    []labmodels.SurveyAnswer
+	User       *models.User
+	IP         string
 }
 
 // SubmissionsQuery 是提交列表的查询条件。Version 为 0 表示不过滤。
@@ -124,12 +124,20 @@ func checkAccess(s *labmodels.Survey, user *models.User) error {
 	return nil
 }
 
-// GetFill 按 public_token 返回当前版本的填写视图与剩余次数。
-// 剩余次数按请求 IP 与登录账号统计，登录时两者任一耗尽即无法提交；IP 会先规范化。
-func GetFill(token string, user *models.User, ip string) (FillView, error) {
-	ip = ip_util.Normalize(ip)
+// findByIdentifier 按公开 token 或语义化 slug 查找问卷。两者的命名空间由写入
+// 校验保证不相交，因此一个访问标识只会对应一份问卷。
+func findByIdentifier(tx *gorm.DB, identifier string) (labmodels.Survey, error) {
 	var s labmodels.Survey
-	if err := store.DB.Where("public_token = ?", token).First(&s).Error; err != nil {
+	err := tx.Where("public_token = ? OR slug = ?", identifier, identifier).First(&s).Error
+	return s, err
+}
+
+// GetFill 按 public_token 或 slug 返回当前版本的填写视图与剩余次数。
+// 剩余次数按请求 IP 与登录账号统计，登录时两者任一耗尽即无法提交；IP 会先规范化。
+func GetFill(identifier string, user *models.User, ip string) (FillView, error) {
+	ip = ip_util.Normalize(ip)
+	s, err := findByIdentifier(store.DB, identifier)
+	if err != nil {
 		return FillView{}, err
 	}
 	if err := checkAccess(&s, user); err != nil {
@@ -185,10 +193,8 @@ func Submit(in SubmitInput) (SubmissionResult, error) {
 	in.IP = ip_util.Normalize(in.IP)
 	var result SubmissionResult
 	err := store.DB.Transaction(func(tx *gorm.DB) error {
-		var s labmodels.Survey
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("public_token = ?", in.Token).
-			First(&s).Error; err != nil {
+		s, err := findByIdentifier(tx.Clauses(clause.Locking{Strength: "UPDATE"}), in.Identifier)
+		if err != nil {
 			return err
 		}
 		if err := checkAccess(&s, in.User); err != nil {

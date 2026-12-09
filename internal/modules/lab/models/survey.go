@@ -23,7 +23,10 @@ type Survey struct {
 	Enabled        bool             `gorm:"not null;index:idx_surveys_enabled" json:"enabled"`
 	Skin           SurveySkin       `gorm:"size:16;not null;default:'heroui'" json:"skin"`
 	PublicToken    string           `gorm:"size:32;not null;uniqueIndex:idx_surveys_public_token" json:"public_token"`
-	CreatedBy      uint             `gorm:"not null" json:"created_by"`
+	// Slug 是可选的语义化访问别名。使用 NULL 表示未设置，以便多个问卷都不设置 slug；
+	// 非空值由唯一索引保证不可重复。
+	Slug      *string `gorm:"size:64;uniqueIndex:idx_surveys_slug" json:"slug"`
+	CreatedBy uint    `gorm:"not null" json:"created_by"`
 }
 
 // SurveyVersion 是问卷某一版本的不可变快照。Questions 是 JSON 数组，

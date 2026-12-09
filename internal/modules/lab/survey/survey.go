@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ type CreateInput struct {
 	MaxSubmissions *int
 	Enabled        *bool
 	Skin           string
+	Slug           string
 	Questions      []labmodels.SurveyQuestionInput
 	CreatedBy      uint
 }
@@ -43,7 +45,10 @@ type UpdateInput struct {
 	MaxSubmissions *int
 	Enabled        *bool
 	Skin           *string
-	Questions      *[]labmodels.SurveyQuestionInput
+	// SlugSet 区分“未修改”和“删除 slug”；Slug 为 nil 且 SlugSet 为 true 时删除。
+	Slug      *string
+	SlugSet   bool
+	Questions *[]labmodels.SurveyQuestionInput
 }
 
 // Detail 是问卷详情，Version 为返回内容对应的版本快照。
@@ -59,6 +64,7 @@ type Detail struct {
 	Enabled        bool                       `json:"enabled"`
 	Skin           labmodels.SurveySkin       `json:"skin"`
 	PublicToken    string                     `json:"public_token"`
+	Slug           *string                    `json:"slug"`
 	Questions      []labmodels.SurveyQuestion `json:"questions"`
 	CreatedAt      time.Time                  `json:"created_at"`
 	UpdatedAt      time.Time                  `json:"updated_at"`
@@ -75,6 +81,7 @@ type Listed struct {
 	Enabled         bool                       `json:"enabled"`
 	Skin            labmodels.SurveySkin       `json:"skin"`
 	PublicToken     string                     `json:"public_token"`
+	Slug            *string                    `json:"slug"`
 	SubmissionCount int64                      `json:"submission_count"`
 	CreatedAt       time.Time                  `json:"created_at"`
 	UpdatedAt       time.Time                  `json:"updated_at"`
@@ -117,6 +124,61 @@ func newPublicToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(buf), nil
+}
+
+// newAvailablePublicToken 生成未与当前问卷 slug 冲突的 token。token 本身随机，
+// 这里只是把命名空间碰撞从概率问题提升为显式检查。
+func newAvailablePublicToken() (string, error) {
+	for range 5 {
+		token, err := newPublicToken()
+		if err != nil {
+			return "", err
+		}
+		var count int64
+		if err := store.DB.Model(&labmodels.Survey{}).
+			Where("public_token = ? OR slug = ?", token, token).
+			Count(&count).Error; err != nil {
+			return "", err
+		}
+		if count == 0 {
+			return token, nil
+		}
+	}
+	return "", h.HttpError(http.StatusInternalServerError, "生成问卷访问 token 失败")
+}
+
+// ensureSlugAvailable 检查 slug 是否被其它问卷占用，并避免与任意 token 形成
+// 同一个访问标识。唯一索引仍是并发写入的最终保障。
+func ensureSlugAvailable(tx *gorm.DB, surveyID uint, slug string) error {
+	var count int64
+	query := tx.Unscoped().Model(&labmodels.Survey{}).Where("slug = ?", slug)
+	if surveyID != 0 {
+		query = query.Where("id <> ?", surveyID)
+	}
+	if err := query.Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return h.HttpError(http.StatusConflict, "slug 已被占用")
+	}
+
+	if err := tx.Model(&labmodels.Survey{}).
+		Where("public_token = ?", slug).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return h.HttpError(http.StatusConflict, "slug 不能与问卷 token 相同")
+	}
+	return nil
+}
+
+// friendlySlugError 将数据库唯一键错误转换为可直接展示的冲突提示。
+func friendlySlugError(err error) error {
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return h.HttpError(http.StatusConflict, "slug 已被占用")
+	}
+	return err
 }
 
 // normalizeVisibility 校验可见性；空字符串在创建时回落 site，更新时为非法。
@@ -217,13 +279,26 @@ func Create(in CreateInput) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	token, err := newPublicToken()
+	normalizedSlug, err := normalizeSlug(in.Slug)
+	if err != nil {
+		return Detail{}, err
+	}
+	var slug *string
+	if normalizedSlug != "" {
+		slug = &normalizedSlug
+	}
+	token, err := newAvailablePublicToken()
 	if err != nil {
 		return Detail{}, err
 	}
 
 	var detail Detail
 	err = store.DB.Transaction(func(tx *gorm.DB) error {
+		if slug != nil {
+			if err := ensureSlugAvailable(tx, 0, *slug); err != nil {
+				return err
+			}
+		}
 		publishedAt := time.Now()
 		publishedVersion := publishedAt.UnixMilli()
 		s := labmodels.Survey{
@@ -235,10 +310,11 @@ func Create(in CreateInput) (Detail, error) {
 			Enabled:        enabled,
 			Skin:           skin,
 			PublicToken:    token,
+			Slug:           slug,
 			CreatedBy:      in.CreatedBy,
 		}
 		if err := tx.Create(&s).Error; err != nil {
-			return err
+			return friendlySlugError(err)
 		}
 
 		version := labmodels.SurveyVersion{
@@ -268,6 +344,7 @@ func Create(in CreateInput) (Detail, error) {
 			Enabled:        s.Enabled,
 			Skin:           skin,
 			PublicToken:    s.PublicToken,
+			Slug:           s.Slug,
 			Questions:      questions,
 			CreatedAt:      s.CreatedAt,
 			UpdatedAt:      s.UpdatedAt,
@@ -284,7 +361,8 @@ func Create(in CreateInput) (Detail, error) {
 // Update 更新问卷。内容字段产生新版本，设置字段只更新 surveys 行。
 func Update(id uint, in UpdateInput) (Detail, error) {
 	if in.Title == nil && in.Description == nil && in.Visibility == nil &&
-		in.MaxSubmissions == nil && in.Enabled == nil && in.Skin == nil && in.Questions == nil {
+		in.MaxSubmissions == nil && in.Enabled == nil && in.Skin == nil &&
+		!in.SlugSet && in.Questions == nil {
 		return Detail{}, h.HttpError(http.StatusBadRequest, "没有需要修改的字段")
 	}
 	if in.MaxSubmissions != nil && *in.MaxSubmissions < 1 {
@@ -306,12 +384,27 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 		}
 		skin = normalized
 	}
+	var nextSlug *string
+	if in.SlugSet && in.Slug != nil {
+		normalized, err := normalizeSlug(*in.Slug)
+		if err != nil {
+			return Detail{}, err
+		}
+		if normalized != "" {
+			nextSlug = &normalized
+		}
+	}
 
 	var detail Detail
 	err := store.DB.Transaction(func(tx *gorm.DB) error {
 		var s labmodels.Survey
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&s, id).Error; err != nil {
 			return err
+		}
+		if in.SlugSet && nextSlug != nil {
+			if err := ensureSlugAvailable(tx, s.ID, *nextSlug); err != nil {
+				return err
+			}
 		}
 
 		var current labmodels.SurveyVersion
@@ -380,8 +473,11 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 		if in.Skin != nil {
 			s.Skin = skin
 		}
+		if in.SlugSet {
+			s.Slug = nextSlug
+		}
 		if err := tx.Save(&s).Error; err != nil {
-			return err
+			return friendlySlugError(err)
 		}
 
 		versions, err := listVersionTimestamps(tx, s.ID)
@@ -421,6 +517,7 @@ func buildDetail(s *labmodels.Survey, version *labmodels.SurveyVersion, versions
 		Enabled:        s.Enabled,
 		Skin:           s.Skin,
 		PublicToken:    s.PublicToken,
+		Slug:           s.Slug,
 		Questions:      questions,
 		CreatedAt:      s.CreatedAt,
 		UpdatedAt:      s.UpdatedAt,
@@ -535,6 +632,7 @@ func List(q ListQuery) ([]Listed, int64, error) {
 			Enabled:         s.Enabled,
 			Skin:            s.Skin,
 			PublicToken:     s.PublicToken,
+			Slug:            s.Slug,
 			SubmissionCount: countBySurvey[s.ID],
 			CreatedAt:       s.CreatedAt,
 			UpdatedAt:       s.UpdatedAt,
@@ -547,7 +645,7 @@ func List(q ListQuery) ([]Listed, int64, error) {
 // RotateToken 生成新的公开填写 token 并返回最新详情。
 // 旧链接立即失效，历史版本与提交不受影响。
 func RotateToken(id uint) (Detail, error) {
-	token, err := newPublicToken()
+	token, err := newAvailablePublicToken()
 	if err != nil {
 		return Detail{}, err
 	}

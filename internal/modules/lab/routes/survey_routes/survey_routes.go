@@ -1,6 +1,8 @@
 package survey_routes
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 
 	"github.com/Subilan/go-aliyunmc/internal/common/context_util"
@@ -33,8 +35,8 @@ func Bind(router *gin.RouterGroup) {
 	fill := router.Group("")
 	fill.Use(mid.OptionalAuth())
 	{
-		fill.GET("/survey/fill/:token", h.G(HandleFill))
-		fill.POST("/survey/fill/:token/submissions", h.B(HandleSubmit))
+		fill.GET("/survey/fill/:identifier", h.G(HandleFill))
+		fill.POST("/survey/fill/:identifier/submissions", h.B(HandleSubmit))
 	}
 }
 
@@ -76,6 +78,7 @@ type createRequest struct {
 	MaxSubmissions *int                            `json:"max_submissions"`
 	Enabled        *bool                           `json:"enabled"`
 	Skin           string                          `json:"skin"`
+	Slug           string                          `json:"slug"`
 	Questions      []labmodels.SurveyQuestionInput `json:"questions"`
 }
 
@@ -93,6 +96,7 @@ func HandleCreate(req createRequest, c *gin.Context) (any, error) {
 		MaxSubmissions: req.MaxSubmissions,
 		Enabled:        req.Enabled,
 		Skin:           req.Skin,
+		Slug:           req.Slug,
 		Questions:      req.Questions,
 		CreatedBy:      user.ID,
 	})
@@ -127,7 +131,29 @@ type updateRequest struct {
 	MaxSubmissions *int                             `json:"max_submissions"`
 	Enabled        *bool                            `json:"enabled"`
 	Skin           *string                          `json:"skin"`
+	Slug           nullableString                   `json:"slug"`
 	Questions      *[]labmodels.SurveyQuestionInput `json:"questions"`
+}
+
+// nullableString 区分 JSON 字段缺省、字符串值和 null：缺省表示不修改，
+// null 表示删除 slug，字符串空值也按删除处理。
+type nullableString struct {
+	Set   bool
+	Value *string
+}
+
+func (s *nullableString) UnmarshalJSON(data []byte) error {
+	s.Set = true
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		s.Value = nil
+		return nil
+	}
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	s.Value = &value
+	return nil
 }
 
 // HandleUpdate 更新问卷。内容字段变更会产生新版本。
@@ -144,6 +170,8 @@ func HandleUpdate(req updateRequest, c *gin.Context) (any, error) {
 		MaxSubmissions: req.MaxSubmissions,
 		Enabled:        req.Enabled,
 		Skin:           req.Skin,
+		Slug:           req.Slug.Value,
+		SlugSet:        req.Slug.Set,
 		Questions:      req.Questions,
 	})
 	if err != nil {
@@ -219,13 +247,13 @@ func HandleDeleteSubmission(c *gin.Context) (any, error) {
 	return nil, nil
 }
 
-// HandleFill 按 token 返回当前版本题目与剩余提交次数。
+// HandleFill 按 token 或 slug 返回当前版本题目与剩余提交次数。
 func HandleFill(c *gin.Context) (any, error) {
 	user, ok := context_util.GetUser(c)
 	if !ok {
 		user = nil
 	}
-	view, err := survey.GetFill(c.Param("token"), user, c.ClientIP())
+	view, err := survey.GetFill(c.Param("identifier"), user, c.ClientIP())
 	if err != nil {
 		return nil, err
 	}
@@ -251,11 +279,11 @@ func HandleSubmit(req submitRequest, c *gin.Context) (any, error) {
 	}
 
 	result, err := survey.Submit(survey.SubmitInput{
-		Token:   c.Param("token"),
-		Version: req.Version,
-		Answers: req.Answers,
-		User:    user,
-		IP:      c.ClientIP(),
+		Identifier: c.Param("identifier"),
+		Version:    req.Version,
+		Answers:    req.Answers,
+		User:       user,
+		IP:         c.ClientIP(),
 	})
 	if err != nil {
 		return nil, err

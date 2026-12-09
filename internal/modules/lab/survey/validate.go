@@ -23,9 +23,12 @@ const (
 	maxTextAnswerRunes    = 5000
 	maxOtherTextRunes     = 500
 	maxRegexRunes         = 500
+	maxSlugRunes          = 64
 	defaultTextMinLength  = 0
 	defaultTextMaxLength  = 999
 )
+
+var slugPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // normalizeTitle 去除首尾空白并校验标题长度。
 func normalizeTitle(raw string) (string, error) {
@@ -46,6 +49,22 @@ func normalizeDescription(raw string) (string, error) {
 		return "", h.HttpError(http.StatusBadRequest, fmt.Sprintf("简介不能超过 %d 个字符", maxDescriptionRunes))
 	}
 	return description, nil
+}
+
+// normalizeSlug 去除首尾空白并校验语义化访问别名。slug 只允许 ASCII 英文字母、
+// 数字、横线和下划线；空值表示未设置，由调用方转为 NULL。
+func normalizeSlug(raw string) (string, error) {
+	slug := strings.TrimSpace(raw)
+	if slug == "" {
+		return "", nil
+	}
+	if len(slug) > maxSlugRunes {
+		return "", h.HttpError(http.StatusBadRequest, fmt.Sprintf("slug 不能超过 %d 个字符", maxSlugRunes))
+	}
+	if !slugPattern.MatchString(slug) {
+		return "", h.HttpError(http.StatusBadRequest, "slug 只能包含英文字母、数字、横线和下划线")
+	}
+	return slug, nil
 }
 
 // normalizeQuestions 校验题目结构并重建服务端 ID（q1..qN、o1..oM），

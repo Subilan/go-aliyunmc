@@ -166,6 +166,7 @@ type detailJSON struct {
 	Enabled        bool           `json:"enabled"`
 	Skin           string         `json:"skin"`
 	PublicToken    string         `json:"public_token"`
+	Slug           *string        `json:"slug"`
 	Questions      []questionJSON `json:"questions"`
 }
 
@@ -1400,6 +1401,138 @@ func TestSurveyRotateToken(t *testing.T) {
 	}
 	if w := do(t, guest, "GET", "/lab-v1/survey/fill/"+rotated.PublicToken, nil, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("新链接填写返回 %d，body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSurveySlugAccessAndLifecycle(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	guest := newRouter(t, nil)
+
+	created := createSurvey(t, admin, map[string]any{
+		"title":           "可通过 slug 访问的问卷",
+		"visibility":      "public",
+		"max_submissions": 2,
+		"slug":            "Seatide_2026-feedback",
+		"questions":       multipleChoiceQuestions(),
+	})
+	if created.Slug == nil || *created.Slug != "Seatide_2026-feedback" {
+		t.Fatalf("创建后的 slug 不符合预期: %v", created.Slug)
+	}
+
+	tokenPath := "/lab-v1/survey/fill/" + created.PublicToken
+	slugPath := "/lab-v1/survey/fill/" + *created.Slug
+	for name, path := range map[string]string{"token": tokenPath, "slug": slugPath} {
+		if w := do(t, guest, "GET", path, nil, ipOne); w.Code != http.StatusOK {
+			t.Fatalf("通过 %s 获取问卷返回 %d，body=%s", name, w.Code, w.Body.String())
+		}
+	}
+
+	answers := []map[string]any{
+		{"question_id": "q1", "option_ids": []string{"o1"}},
+		{"question_id": "q2", "option_ids": []string{"o1"}},
+	}
+	if w := do(t, guest, "POST", slugPath+"/submissions", map[string]any{
+		"version": created.Version,
+		"answers": answers,
+	}, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("通过 slug 提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	if w := do(t, guest, "GET", tokenPath, nil, ipTwo); w.Code != http.StatusOK {
+		t.Fatalf("设置 slug 后 token 不应失效，返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	// 修改 slug 只影响别名，不产生内容版本；旧别名立即失效。
+	w := do(t, admin, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{
+		"slug": "new-feedback",
+	}, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("修改 slug 返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var updated detailJSON
+	decodeData(t, w, &updated)
+	if updated.Slug == nil || *updated.Slug != "new-feedback" || updated.Version != created.Version {
+		t.Fatalf("修改 slug 后详情不符合预期: %+v", updated)
+	}
+	if w := do(t, guest, "GET", slugPath, nil, ipOne); w.Code != http.StatusNotFound {
+		t.Fatalf("旧 slug 返回 %d，期望 404", w.Code)
+	}
+	if w := do(t, guest, "GET", "/lab-v1/survey/fill/new-feedback", nil, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("新 slug 填写返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	// slug 全局唯一，包括与另一份问卷的 token 冲突。
+	duplicate := map[string]any{
+		"title":      "重复 slug",
+		"visibility": "public",
+		"slug":       "new-feedback",
+		"questions":  multipleChoiceQuestions(),
+	}
+	if w := do(t, admin, "POST", "/lab-v1/survey", duplicate, ipOne); w.Code != http.StatusConflict {
+		t.Fatalf("重复 slug 返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+	}
+	duplicate["slug"] = created.PublicToken
+	if w := do(t, admin, "POST", "/lab-v1/survey", duplicate, ipOne); w.Code != http.StatusConflict {
+		t.Fatalf("与 token 冲突的 slug 返回 %d，期望 409，body=%s", w.Code, w.Body.String())
+	}
+
+	for _, invalid := range []string{"has space", "中文", "dot.slug", "slash/slug"} {
+		body := map[string]any{
+			"title":      "非法 slug",
+			"visibility": "public",
+			"slug":       invalid,
+			"questions":  multipleChoiceQuestions(),
+		}
+		if w := do(t, admin, "POST", "/lab-v1/survey", body, ipOne); w.Code != http.StatusBadRequest {
+			t.Fatalf("非法 slug %q 返回 %d，期望 400，body=%s", invalid, w.Code, w.Body.String())
+		}
+	}
+
+	// 轮换 token 只影响原 token，slug 别名保持可用。
+	w = do(t, admin, "POST", "/lab-v1/survey/"+fmt.Sprint(created.ID)+"/rotate-token", nil, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("带 slug 轮换 token 返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var rotated detailJSON
+	decodeData(t, w, &rotated)
+	if rotated.PublicToken == created.PublicToken || rotated.Slug == nil || *rotated.Slug != "new-feedback" {
+		t.Fatalf("轮换 token 后 slug 不符合预期: %+v", rotated)
+	}
+	if w := do(t, guest, "GET", tokenPath, nil, ipOne); w.Code != http.StatusNotFound {
+		t.Fatalf("轮换后的旧 token 返回 %d，期望 404", w.Code)
+	}
+	if w := do(t, guest, "GET", "/lab-v1/survey/fill/new-feedback", nil, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("轮换 token 后 slug 填写返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	tokenPath = "/lab-v1/survey/fill/" + rotated.PublicToken
+
+	// null 删除别名；原 token 仍可访问，已释放的别名可以再次使用。
+	w = do(t, admin, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{
+		"slug": nil,
+	}, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("删除 slug 返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var cleared detailJSON
+	decodeData(t, w, &cleared)
+	if cleared.Slug != nil || cleared.Version != created.Version {
+		t.Fatalf("删除 slug 后详情不符合预期: %+v", cleared)
+	}
+	if w := do(t, guest, "GET", "/lab-v1/survey/fill/new-feedback", nil, ipOne); w.Code != http.StatusNotFound {
+		t.Fatalf("删除后的 slug 返回 %d，期望 404", w.Code)
+	}
+	if w := do(t, guest, "GET", tokenPath, nil, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("删除 slug 后 token 填写返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	reused := createSurvey(t, admin, map[string]any{
+		"title":      "复用 slug",
+		"visibility": "public",
+		"slug":       "new-feedback",
+		"questions":  multipleChoiceQuestions(),
+	})
+	if reused.Slug == nil || *reused.Slug != "new-feedback" {
+		t.Fatalf("释放后的 slug 未能复用: %v", reused.Slug)
 	}
 }
 
