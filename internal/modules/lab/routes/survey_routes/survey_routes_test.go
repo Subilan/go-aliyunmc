@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/Subilan/go-aliyunmc/internal/modules/lab/session"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const (
@@ -405,6 +407,91 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"items":[]`) {
 		t.Fatalf("空列表应序列化为 []，body=%s", w.Body.String())
+	}
+}
+
+func TestSurveyDetailUsesConsistentSnapshot(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	created := createSurvey(t, admin, map[string]any{
+		"title":     "并发读取测试",
+		"questions": []map[string]any{{"type": "text", "title": "备注"}},
+	})
+
+	var blockSurveyQuery atomic.Bool
+	blockSurveyQuery.Store(true)
+	queryReached := make(chan struct{})
+	releaseQuery := make(chan struct{})
+	callbackName := "test:block_survey_detail_query"
+	if err := store.DB.Callback().Query().After("gorm:query").Register(callbackName, func(db *gorm.DB) {
+		if db.Statement.Schema != nil && db.Statement.Schema.Table == "surveys" && blockSurveyQuery.CompareAndSwap(true, false) {
+			close(queryReached)
+			<-releaseQuery
+		}
+	}); err != nil {
+		t.Fatalf("注册查询回调失败: %v", err)
+	}
+	t.Cleanup(func() { _ = store.DB.Callback().Query().Remove(callbackName) })
+
+	released := false
+	defer func() {
+		if !released {
+			close(releaseQuery)
+		}
+	}()
+
+	detailPath := "/lab-v1/survey/" + fmt.Sprint(created.ID)
+	req, err := http.NewRequest(http.MethodGet, detailPath, nil)
+	if err != nil {
+		t.Fatalf("构造详情请求失败: %v", err)
+	}
+	req.RemoteAddr = ipOne
+	detailResp := httptest.NewRecorder()
+	detailDone := make(chan struct{})
+	go func() {
+		admin.ServeHTTP(detailResp, req)
+		close(detailDone)
+	}()
+
+	select {
+	case <-queryReached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("详情查询未进入测试回调")
+	}
+
+	updateResp := do(t, admin, http.MethodPatch, detailPath, map[string]any{"title": "并发读取测试 v2"}, ipOne)
+	if updateResp.Code != http.StatusOK {
+		close(releaseQuery)
+		released = true
+		t.Fatalf("更新返回 %d，body=%s", updateResp.Code, updateResp.Body.String())
+	}
+	close(releaseQuery)
+	released = true
+
+	select {
+	case <-detailDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("详情请求未结束")
+	}
+
+	var snapshot detailJSON
+	decodeData(t, detailResp, &snapshot)
+	if snapshot.CurrentVersion != created.Version || snapshot.Version != created.Version || len(snapshot.Versions) != 1 {
+		t.Fatalf("详情应来自更新前的同一快照，实际 current=%d version=%d versions=%v",
+			snapshot.CurrentVersion, snapshot.Version, snapshot.Versions)
+	}
+
+	var updateDetail detailJSON
+	decodeData(t, updateResp, &updateDetail)
+	latestResp := do(t, admin, http.MethodGet, detailPath, nil, ipOne)
+	if latestResp.Code != http.StatusOK {
+		t.Fatalf("读取最新详情返回 %d，body=%s", latestResp.Code, latestResp.Body.String())
+	}
+	var latest detailJSON
+	decodeData(t, latestResp, &latest)
+	if latest.CurrentVersion != updateDetail.Version || latest.Version != updateDetail.Version || len(latest.Versions) != 2 {
+		t.Fatalf("后续详情未返回新版本，实际 current=%d version=%d versions=%v",
+			latest.CurrentVersion, latest.Version, latest.Versions)
 	}
 }
 
@@ -1186,7 +1273,7 @@ func TestSurveyRotateToken(t *testing.T) {
 	}
 }
 
-func TestSurveyBannedUserForcedLogout(t *testing.T) {
+func TestSurveyBannedUserContinuesAsGuest(t *testing.T) {
 	resetTables(t)
 	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
 	created := createSurvey(t, admin, map[string]any{
@@ -1241,11 +1328,12 @@ func TestSurveyBannedUserForcedLogout(t *testing.T) {
 		t.Fatalf("封禁用户失败: %v", err)
 	}
 
-	if code := fill(); code != http.StatusForbidden {
-		t.Fatalf("封禁用户填写返回 %d，期望 403", code)
-	}
-	// 封禁即强制登出：旧 cookie 已失效，下一次请求按游客放行。
+	// 封禁即强制登出：当前请求直接按游客继续，公开问卷无需重试。
 	if code := fill(); code != http.StatusOK {
-		t.Fatalf("强制登出后填写返回 %d，期望 200", code)
+		t.Fatalf("封禁用户填写返回 %d，期望按游客返回 200", code)
+	}
+	// 旧 session 已失效，后续请求仍按游客放行。
+	if code := fill(); code != http.StatusOK {
+		t.Fatalf("强制登出后再次填写返回 %d，期望 200", code)
 	}
 }

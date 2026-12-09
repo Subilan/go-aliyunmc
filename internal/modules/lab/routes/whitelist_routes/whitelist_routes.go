@@ -88,7 +88,7 @@ func HandleDeactivate(c *gin.Context) (any, error) {
 // mapError 把白名单包的语义错误映射为 HTTP 状态码；其余错误交给 h 包装器处理。
 func mapError(err error) error {
 	switch {
-	case errors.Is(err, whitelist.ErrInvalidName), errors.Is(err, whitelist.ErrInvalidUUID):
+	case errors.Is(err, whitelist.ErrInvalidName):
 		return h.HttpError(http.StatusBadRequest, err.Error())
 	case errors.Is(err, whitelist.ErrPlayerNotFound):
 		return h.HttpError(http.StatusNotFound, err.Error())

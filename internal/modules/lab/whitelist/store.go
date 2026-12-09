@@ -26,7 +26,7 @@ var (
 	ErrPlayerNotFound = errors.New("玩家不存在")
 	// ErrInvalidName 表示游戏名不合法。
 	ErrInvalidName = errors.New("游戏名格式不正确")
-	// ErrInvalidUUID 表示调用方提供的 UUID 不合法。
+	// ErrInvalidUUID 表示操作指定的 UUID 不合法。
 	ErrInvalidUUID = errors.New("UUID 格式不正确")
 )
 

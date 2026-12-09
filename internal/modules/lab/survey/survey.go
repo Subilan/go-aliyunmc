@@ -2,6 +2,7 @@ package survey
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"net/http"
 	"strings"
@@ -432,26 +433,38 @@ func Get(id uint, version int64) (Detail, error) {
 		return Detail{}, h.HttpError(http.StatusBadRequest, "版本号无效")
 	}
 
-	var s labmodels.Survey
-	if err := store.DB.First(&s, id).Error; err != nil {
-		return Detail{}, err
-	}
+	var detail Detail
+	err := store.DB.Transaction(func(tx *gorm.DB) error {
+		var s labmodels.Survey
+		if err := tx.First(&s, id).Error; err != nil {
+			return err
+		}
 
-	target := version
-	if target == 0 {
-		target = s.Version
-	}
+		target := version
+		if target == 0 {
+			target = s.Version
+		}
 
-	var snapshot labmodels.SurveyVersion
-	if err := store.DB.Where("survey_id = ? AND version = ?", s.ID, target).First(&snapshot).Error; err != nil {
-		return Detail{}, err
-	}
+		var snapshot labmodels.SurveyVersion
+		if err := tx.Where("survey_id = ? AND version = ?", s.ID, target).First(&snapshot).Error; err != nil {
+			return err
+		}
 
-	versions, err := listVersionTimestamps(store.DB, s.ID)
+		versions, err := listVersionTimestamps(tx, s.ID)
+		if err != nil {
+			return err
+		}
+		built, err := buildDetail(&s, &snapshot, versions)
+		if err != nil {
+			return err
+		}
+		detail = built
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return Detail{}, err
 	}
-	return buildDetail(&s, &snapshot, versions)
+	return detail, nil
 }
 
 // List 返回问卷分页列表与总数，并批量统计每份问卷的提交数。
