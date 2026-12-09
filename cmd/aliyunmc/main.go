@@ -44,7 +44,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  run          启动服务器\n")
 		fmt.Fprintf(os.Stderr, "  migrate      手动执行数据库迁移\n")
 		fmt.Fprintf(os.Stderr, "  create_user  创建用户\n")
-		fmt.Fprintf(os.Stderr, "  check_config 校验配置，不连接任何外部依赖\n")
+		fmt.Fprintf(os.Stderr, "  check_config <config|store> <文件> 校验单个配置文件，不连接任何外部依赖\n")
 		fmt.Fprintf(os.Stderr, "  gen_policy   根据策略配置渲染 RAM 策略并输出到 stdout\n")
 		os.Exit(1)
 	}
@@ -157,10 +157,32 @@ func runServer() {
 	log_util.Info("清除完毕")
 }
 
-// runCheckConfig 用来在部署前确认配置与二进制的版本匹配
+// runCheckConfig 按指定标准校验单个配置文件，不依赖配置目录或文件名。
 func runCheckConfig() {
-	config.MustLoad()
-	fmt.Println("配置校验通过")
+	if len(os.Args) != 4 {
+		fmt.Fprintf(os.Stderr, "用法: %s check_config <config|store> <文件路径>\n", os.Args[0])
+		os.Exit(1)
+	}
+
+	kind := os.Args[2]
+	path := os.Args[3]
+
+	var err error
+	switch kind {
+	case "config":
+		err = config.CheckConfigFile(path)
+	case "store":
+		err = config.CheckStoreFile(path)
+	default:
+		fmt.Fprintf(os.Stderr, "错误: 未知校验标准 %q，可选值: config, store\n", kind)
+		os.Exit(1)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "配置校验失败: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("%s 校验通过: %s\n", kind, path)
 }
 
 // runGenPolicy 把策略配置与模板渲染成 RAM 策略，结果只写到 stdout。

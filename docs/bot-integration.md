@@ -38,7 +38,7 @@ rate_limit_per_minute = 120
 ## 服务端配置步骤
 
 1. 在 `$GO_ALIYUNMC_STATE_DIR/config/config.toml` 写入上文 `[bot]` 配置。
-2. 执行 `GO_ALIYUNMC_STATE_DIR=/opt/aliyunmc ./aliyunmc check_config`。
+2. 执行 `./aliyunmc check_config config /opt/aliyunmc/config/config.toml`。
 3. 重启服务。
 4. 验证：本机执行 `curl http://127.0.0.1:45678/bot-v1/ping` 应返回 `200`；从其他机器访问应返回 `403`（若端口只监听回环地址，则连接会被直接拒绝）。
 

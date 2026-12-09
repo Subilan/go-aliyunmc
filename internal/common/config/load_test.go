@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Subilan/go-aliyunmc/internal/common/paths"
 )
 
 // validStore / validConfig 是一份满足全部必填项的最小配置，用例在其中做局部改动。
@@ -79,10 +81,10 @@ func loadAll(t *testing.T, configTOML string) (*Config, error) {
 	writeConfigs(t, map[string]string{"store": validStore, "config": configTOML})
 
 	var cfg Config
-	if err := load("store", &cfg.Store); err != nil {
+	if err := loadFile(filepath.Join(paths.ConfigDir(), "store.toml"), &cfg.Store); err != nil {
 		return nil, err
 	}
-	if err := load("config", &cfg); err != nil {
+	if err := loadFile(filepath.Join(paths.ConfigDir(), "config.toml"), &cfg); err != nil {
 		return nil, err
 	}
 
@@ -225,7 +227,7 @@ func TestLoadStoreOnlyNeedsStoreSection(t *testing.T) {
 	writeConfigs(t, map[string]string{"store": validStore})
 
 	var cfg Config
-	if err := load("store", &cfg.Store); err != nil {
+	if err := loadFile(filepath.Join(paths.ConfigDir(), "store.toml"), &cfg.Store); err != nil {
 		t.Fatalf("只读 store 节时不应报错: %v", err)
 	}
 	want := "gomcdev:123@tcp(localhost:3306)/aliyunmc?charset=utf8mb4&loc=Asia%2FShanghai&parseTime=true&time_zone=%27%2B08%3A00%27"
@@ -238,8 +240,52 @@ func TestLoadStoreRejectsInvalidPort(t *testing.T) {
 	writeConfigs(t, map[string]string{"store": "port = 70000\n"})
 
 	var cfg Config
-	if err := load("store", &cfg.Store); err == nil {
+	if err := loadFile(filepath.Join(paths.ConfigDir(), "store.toml"), &cfg.Store); err == nil {
 		t.Fatal("超出范围的 port 应当报错")
+	}
+}
+
+func TestCheckConfigFileUsesArbitraryPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "candidate")
+	if err := os.WriteFile(path, []byte(validConfig), 0600); err != nil {
+		t.Fatalf("写入配置文件失败: %v", err)
+	}
+
+	if err := CheckConfigFile(path); err != nil {
+		t.Fatalf("按 config 标准校验任意路径失败: %v", err)
+	}
+}
+
+func TestCheckStoreFileUsesArbitraryPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "database-settings")
+	if err := os.WriteFile(path, []byte(validStore), 0600); err != nil {
+		t.Fatalf("写入配置文件失败: %v", err)
+	}
+
+	if err := CheckStoreFile(path); err != nil {
+		t.Fatalf("按 store 标准校验任意路径失败: %v", err)
+	}
+}
+
+func TestCheckConfigFileRejectsStoreSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.toml")
+	if err := os.WriteFile(path, []byte(validStore), 0600); err != nil {
+		t.Fatalf("写入配置文件失败: %v", err)
+	}
+
+	if err := CheckConfigFile(path); err == nil {
+		t.Fatal("store 配置不应通过 config 标准校验")
+	}
+}
+
+func TestCheckStoreFileRejectsConfigSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(validConfig), 0600); err != nil {
+		t.Fatalf("写入配置文件失败: %v", err)
+	}
+
+	if err := CheckStoreFile(path); err == nil {
+		t.Fatal("config 配置不应通过 store 标准校验")
 	}
 }
 

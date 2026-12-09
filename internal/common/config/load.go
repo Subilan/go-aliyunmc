@@ -19,10 +19,10 @@ import (
 func MustLoad() {
 	var cfg Config
 
-	if err := load("store", &cfg.Store); err != nil {
+	if err := loadFile(filepath.Join(paths.ConfigDir(), "store.toml"), &cfg.Store); err != nil {
 		log_util.Fatal("%v", err)
 	}
-	if err := load("config", &cfg); err != nil {
+	if err := loadFile(filepath.Join(paths.ConfigDir(), "config.toml"), &cfg); err != nil {
 		log_util.Fatal("%v", err)
 	}
 
@@ -33,17 +33,27 @@ func MustLoad() {
 func MustLoadStore() {
 	var cfg Config
 
-	if err := load("store", &cfg.Store); err != nil {
+	if err := loadFile(filepath.Join(paths.ConfigDir(), "store.toml"), &cfg.Store); err != nil {
 		log_util.Fatal("%v", err)
 	}
 
 	Set(&cfg)
 }
 
-// load 把一个配置文件读进 obj：严格解码 → 填默认值 → 校验，三个步骤的顺序不可颠倒。
-func load(name string, obj any) error {
-	path := filepath.Join(paths.ConfigDir(), name+".toml")
+// CheckConfigFile 按 config.toml 的结构校验指定文件，不读取任何其他配置文件。
+func CheckConfigFile(path string) error {
+	var cfg Config
+	return loadFile(path, &cfg)
+}
 
+// CheckStoreFile 按 store.toml 的结构校验指定文件，不读取任何其他配置文件。
+func CheckStoreFile(path string) error {
+	var store Store
+	return loadFile(path, &store)
+}
+
+// loadFile 把一个配置文件读进 obj：严格解码 → 填默认值 → 校验，三个步骤的顺序不可颠倒。
+func loadFile(path string, obj any) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("无法读取配置文件 %s: %w", path, err)

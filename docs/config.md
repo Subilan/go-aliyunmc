@@ -14,7 +14,16 @@ description: config 包的分节映射、加载校验顺序，以及阿里云和
 | `store.toml` | 数据库连接 | `config.MustLoadStore()`，`migrate` 与 `create_user` 使用 |
 | `config.toml` | 其余全部配置 | `config.MustLoad()`，`run` 使用 |
 
-`load()` 的顺序固定为严格解码、填默认值、校验。解码禁止未知键，配置里拼错或残留已删除的字段会直接报错。`defaults.Set` 只填零值，配置里显式写过的值不会被覆盖。字段约束写在 `validate` tag 上。
+`loadFile()` 的顺序固定为严格解码、填默认值、校验。解码禁止未知键，配置里拼错或残留已删除的字段会直接报错。`defaults.Set` 只填零值，配置里显式写过的值不会被覆盖。字段约束写在 `validate` tag 上。
+
+可以使用 `check_config` 按指定标准校验任意路径上的单个文件；路径不受 `$GO_ALIYUNMC_STATE_DIR/config` 或文件名限制：
+
+```bash
+./aliyunmc check_config config /path/to/candidate.toml
+./aliyunmc check_config store /path/to/database-settings
+```
+
+第一个参数选择 `config` 或 `store` 标准，第二个参数是待校验文件路径。校验只读取该文件，并使用与运行时相同的加载和校验流程。
 
 `config.Get()` 返回进程内唯一且只读的配置，未加载时 panic。需要默认值兜底的库函数使用 `config.TryGet()`，测试与特殊入口使用 `config.Set()`。
 
