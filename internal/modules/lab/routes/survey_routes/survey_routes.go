@@ -77,7 +77,7 @@ type createRequest struct {
 	Questions      []labmodels.SurveyQuestionInput `json:"questions"`
 }
 
-// HandleCreate 创建问卷，返回第 1 版详情。
+// HandleCreate 创建问卷，返回首个时间戳版本详情。
 func HandleCreate(req createRequest, c *gin.Context) (any, error) {
 	user, ok := context_util.GetUser(c)
 	if !ok {
@@ -101,7 +101,7 @@ func HandleCreate(req createRequest, c *gin.Context) (any, error) {
 }
 
 type detailQuery struct {
-	Version int `form:"version"`
+	Version int64 `form:"version"`
 }
 
 // HandleDetail 返回问卷详情；version=0 或缺省时返回当前版本快照。
@@ -177,9 +177,9 @@ func HandleRotateToken(c *gin.Context) (any, error) {
 }
 
 type submissionsQuery struct {
-	Version int `form:"version"`
-	Limit   int `form:"limit"`
-	Offset  int `form:"offset"`
+	Version int64 `form:"version"`
+	Limit   int   `form:"limit"`
+	Offset  int   `form:"offset"`
 }
 
 // HandleSubmissions 返回某份问卷的提交分页列表。
@@ -215,7 +215,7 @@ func HandleFill(c *gin.Context) (any, error) {
 }
 
 type submitRequest struct {
-	Version int                      `json:"version"`
+	Version int64                    `json:"version"`
 	Answers []labmodels.SurveyAnswer `json:"answers"`
 }
 

@@ -17,7 +17,7 @@ type Survey struct {
 	DeletedAt      gorm.DeletedAt   `gorm:"index" json:"-"`
 	Title          string           `gorm:"size:200;not null" json:"title"`
 	Description    string           `gorm:"type:text;not null" json:"description"`
-	Version        int              `gorm:"not null;default:1" json:"version"`
+	Version        int64            `gorm:"not null" json:"version"`
 	Visibility     SurveyVisibility `gorm:"size:16;not null;default:'site'" json:"visibility"`
 	MaxSubmissions int              `gorm:"not null;default:1" json:"max_submissions"`
 	Enabled        bool             `gorm:"not null;index:idx_surveys_enabled" json:"enabled"`
@@ -31,7 +31,7 @@ type Survey struct {
 type SurveyVersion struct {
 	ID          uint      `gorm:"primaryKey" json:"id"`
 	SurveyID    uint      `gorm:"not null;uniqueIndex:idx_survey_versions_survey_version,priority:1" json:"survey_id"`
-	Version     int       `gorm:"not null;uniqueIndex:idx_survey_versions_survey_version,priority:2" json:"version"`
+	Version     int64     `gorm:"not null;uniqueIndex:idx_survey_versions_survey_version,priority:2" json:"version"`
 	Title       string    `gorm:"size:200;not null" json:"title"`
 	Description string    `gorm:"type:text;not null" json:"description"`
 	Questions   string    `gorm:"type:longtext;not null" json:"-"`

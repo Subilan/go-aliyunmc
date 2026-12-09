@@ -6,7 +6,7 @@ CREATE TABLE `surveys` (
   `deleted_at` datetime(3) NULL,
   `title` varchar(200) NOT NULL,
   `description` text NOT NULL,
-  `version` bigint NOT NULL DEFAULT 1,
+  `version` bigint NOT NULL,
   `visibility` varchar(16) NOT NULL DEFAULT 'site',
   `max_submissions` bigint NOT NULL DEFAULT 1,
   `enabled` bool NOT NULL,

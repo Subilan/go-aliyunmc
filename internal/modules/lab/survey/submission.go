@@ -19,7 +19,7 @@ type FillView struct {
 	ID                   uint                       `json:"id"`
 	Title                string                     `json:"title"`
 	Description          string                     `json:"description"`
-	Version              int                        `json:"version"`
+	Version              int64                      `json:"version"`
 	Visibility           labmodels.SurveyVisibility `json:"visibility"`
 	Skin                 labmodels.SurveySkin       `json:"skin"`
 	Questions            []labmodels.SurveyQuestion `json:"questions"`
@@ -32,7 +32,7 @@ type FillView struct {
 // SubmissionView 是一条提交，Username 从用户表补齐（含已注销用户）。
 type SubmissionView struct {
 	ID          uint                     `json:"id"`
-	Version     int                      `json:"version"`
+	Version     int64                    `json:"version"`
 	UserID      *uint                    `json:"user_id"`
 	Username    string                   `json:"username"`
 	IP          string                   `json:"ip"`
@@ -44,7 +44,7 @@ type SubmissionView struct {
 type SubmissionResult struct {
 	ID          uint      `json:"id"`
 	SurveyID    uint      `json:"survey_id"`
-	Version     int       `json:"version"`
+	Version     int64     `json:"version"`
 	SubmittedAt time.Time `json:"submitted_at"`
 }
 
@@ -53,7 +53,7 @@ type SubmissionResult struct {
 // Submit 会先规范化。
 type SubmitInput struct {
 	Token   string
-	Version int
+	Version int64
 	Answers []labmodels.SurveyAnswer
 	User    *models.User
 	IP      string
@@ -62,7 +62,7 @@ type SubmitInput struct {
 // SubmissionsQuery 是提交列表的查询条件。Version 为 0 表示不过滤。
 type SubmissionsQuery struct {
 	SurveyID uint
-	Version  int
+	Version  int64
 	Limit    int
 	Offset   int
 }
@@ -258,7 +258,7 @@ func ListSubmissions(q SubmissionsQuery) ([]SubmissionView, int64, error) {
 	}
 
 	base := store.DB.Model(&labmodels.SurveySubmission{}).Where("survey_id = ?", s.ID)
-	versionIDs := make(map[uint]int)
+	versionIDs := make(map[uint]int64)
 	if q.Version > 0 {
 		var version labmodels.SurveyVersion
 		if err := store.DB.Where("survey_id = ? AND version = ?", s.ID, q.Version).First(&version).Error; err != nil {

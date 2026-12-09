@@ -12,13 +12,13 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 
 | 表 | 作用 |
 |---|---|
-| `surveys` | 问卷当前状态：标题、简介、当前版本号、可见性、`max_submissions`、启用状态、填写页皮肤、公开 token |
+| `surveys` | 问卷当前状态：标题、简介、当前版本发布时间戳、可见性、`max_submissions`、启用状态、填写页皮肤、公开 token |
 | `survey_versions` | 每次实质内容变更产生的永久快照，题目以 JSON 存在 `questions` 列 |
 | `survey_submissions` | 一次提交指向一个版本快照；登录用户额外记 `user_id`，IP 与登录账号共同参与计次 |
 
 `surveys.title/description/version` 是当前版本的缓存，读取详情与填写页时都以
-`survey_versions` 的快照为准。版本快照不可修改、不随问卷删除而删除，历史答案始终能对应
-当时的题目结构。
+`survey_versions` 的快照为准。`version` 是版本发布时的 Unix 毫秒时间戳，同时用于定位快照和
+展示发布时间。版本快照不可修改、不随问卷删除而删除，历史答案始终能对应当时的题目结构。
 
 ## 可见性与计次
 
@@ -48,13 +48,15 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 
 ## 版本与提交
 
-- 创建问卷时写入第 1 版快照。
-- `PATCH` 修改标题、简介或题目时，内容确实变化才产生新版本；只改可见性、配额或启用状态不升版。
+- 创建问卷时以当前 Unix 毫秒时间戳写入首个版本快照。
+- `PATCH` 修改标题、简介或题目时，内容确实变化才以新的 Unix 毫秒时间戳产生版本；只改可见性、配额、
+  启用状态或皮肤不升版。同一毫秒内不会复用版本号，时间戳会顺延到下一个毫秒。
 - 填写页加载成功后即固定响应中的 `version`；之后问卷即使升版，页面仍按这个版本提交。
 - 提交必须携带 `version`，服务端按该版本快照校验答案并写入对应的 `version_id`；不存在的版本返回 404。
 - 配额耗尽同样返回 409「已达到最大提交次数」，客户端需按 `details` 文案区分，或直接提示用户。
 - 提交按 IP 与登录账号计数在事务内完成，并通过锁定 `surveys` 行串行化，不会超配额写入。
-- 版本历史永久保留，`GET /lab-v1/survey/:id?version=N` 可读取任意历史版本，提交记录也保留版本号。
+- 版本历史永久保留，`GET /lab-v1/survey/:id?version=<timestamp>` 可读取任意历史版本；详情响应中的
+  `versions` 按发布时间倒序列出全部版本，提交记录也保留版本时间戳。
 
 ## 公开 token
 
@@ -80,11 +82,11 @@ POST /lab-v1/survey/:id/rotate-token
 | 方法与路径 | 说明 |
 |---|---|
 | `GET /lab-v1/survey` | 分页列表，支持 `keyword`、`enabled`、`limit`、`offset`，附每份问卷的提交总数 |
-| `POST /lab-v1/survey` | 创建问卷并写入第 1 版，请求体含 `title`、`description`、`visibility`、`max_submissions`、`enabled`、`skin`、`questions` |
-| `GET /lab-v1/survey/:id` | 详情；`?version=N` 读取指定版本快照，省略时返回当前版本 |
+| `POST /lab-v1/survey` | 创建问卷并写入首个时间戳版本，请求体含 `title`、`description`、`visibility`、`max_submissions`、`enabled`、`skin`、`questions` |
+| `GET /lab-v1/survey/:id` | 详情；`?version=<timestamp>` 读取指定版本快照，省略时返回当前版本，并附全部版本时间戳 |
 | `PATCH /lab-v1/survey/:id` | 更新；字段全部可选，内容变化产生新版本 |
 | `DELETE /lab-v1/survey/:id` | 软删除，版本与提交保留 |
-| `GET /lab-v1/survey/:id/submissions` | 提交分页列表，支持 `version`、`limit`、`offset` |
+| `GET /lab-v1/survey/:id/submissions` | 提交分页列表，支持版本发布时间戳 `version`、`limit`、`offset` |
 | `POST /lab-v1/survey/:id/rotate-token` | 轮换公开填写 token |
 
 所有管理接口都要求 `operator`，策略见 `internal/modules/lab/perms/policy.csv`。
@@ -94,7 +96,7 @@ POST /lab-v1/survey/:id/rotate-token
 | 方法与路径 | 说明 |
 |---|---|
 | `GET /lab-v1/survey/fill/:token` | 当前版本题目、可见性、皮肤、已用次数与剩余次数；`site` 问卷未登录返回 401 |
-| `POST /lab-v1/survey/fill/:token/submissions` | 提交答案，请求体为 `{"version": 1, "answers": [...]}` |
+| `POST /lab-v1/survey/fill/:token/submissions` | 提交答案，请求体为 `{"version": <timestamp>, "answers": [...]}` |
 
 填写页不会把已填内容写入本地存储，也不做草稿恢复。页面提交前重载或关闭时由浏览器弹出确认；
 确认后重新加载会取得问卷当时的最新版本，并从未填写状态开始。
@@ -103,7 +105,7 @@ POST /lab-v1/survey/:id/rotate-token
 
 ```json
 {
-  "version": 1,
+  "version": 1765000000000,
   "answers": [
     {"question_id": "q1", "option_ids": ["o1"]},
     {"question_id": "q2", "option_ids": ["o2"], "text": "补充内容"},

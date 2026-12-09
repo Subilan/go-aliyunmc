@@ -156,8 +156,9 @@ type detailJSON struct {
 	ID             uint           `json:"id"`
 	Title          string         `json:"title"`
 	Description    string         `json:"description"`
-	CurrentVersion int            `json:"current_version"`
-	Version        int            `json:"version"`
+	CurrentVersion int64          `json:"current_version"`
+	Version        int64          `json:"version"`
+	Versions       []int64        `json:"versions"`
 	Visibility     string         `json:"visibility"`
 	MaxSubmissions int            `json:"max_submissions"`
 	Enabled        bool           `json:"enabled"`
@@ -170,7 +171,7 @@ type fillJSON struct {
 	ID             uint           `json:"id"`
 	Title          string         `json:"title"`
 	Description    string         `json:"description"`
-	Version        int            `json:"version"`
+	Version        int64          `json:"version"`
 	Visibility     string         `json:"visibility"`
 	Skin           string         `json:"skin"`
 	Questions      []questionJSON `json:"questions"`
@@ -183,7 +184,7 @@ type fillJSON struct {
 type submissionsJSON struct {
 	Items []struct {
 		ID       uint   `json:"id"`
-		Version  int    `json:"version"`
+		Version  int64  `json:"version"`
 		UserID   *uint  `json:"user_id"`
 		Username string `json:"username"`
 		IP       string `json:"ip"`
@@ -258,9 +259,6 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 		"questions":       questions,
 	})
 
-	if created.Version != 1 || created.CurrentVersion != 1 {
-		t.Fatalf("创建版本 = %d/%d，期望 1/1", created.Version, created.CurrentVersion)
-	}
 	if created.Visibility != "public" || created.MaxSubmissions != 1 || !created.Enabled {
 		t.Fatalf("创建默认值不符合预期: %+v", created)
 	}
@@ -269,6 +267,12 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	}
 	if len(created.PublicToken) != 32 {
 		t.Fatalf("public_token 长度 = %d，期望 32", len(created.PublicToken))
+	}
+	if created.Version <= 0 || created.CurrentVersion != created.Version {
+		t.Fatalf("创建版本应为发布时间戳: %+v", created)
+	}
+	if len(created.Versions) != 1 || created.Versions[0] != created.Version {
+		t.Fatalf("创建响应版本列表不符合预期: %+v", created.Versions)
 	}
 	if len(created.Questions) != 3 {
 		t.Fatalf("题目数 = %d，期望 3", len(created.Questions))
@@ -297,28 +301,31 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	}
 	var updated detailJSON
 	decodeData(t, w, &updated)
-	if updated.Version != 2 || updated.CurrentVersion != 2 || updated.Title != newTitle {
+	if updated.Version <= created.Version || updated.CurrentVersion != updated.Version || updated.Title != newTitle {
 		t.Fatalf("更新后版本/标题不符合预期: %+v", updated)
+	}
+	if len(updated.Versions) != 2 || updated.Versions[0] != updated.Version || updated.Versions[1] != created.Version {
+		t.Fatalf("更新响应版本列表不符合预期: %+v", updated.Versions)
 	}
 	if len(updated.Questions) != 1 || updated.Questions[0].Title != "联系方式" {
 		t.Fatalf("更新后题目不符合预期: %+v", updated.Questions)
 	}
 	var version2 labmodels.SurveyVersion
-	if err := store.DB.Where("survey_id = ? AND version = ?", created.ID, 2).First(&version2).Error; err != nil {
-		t.Fatalf("读取第 2 版失败: %v", err)
+	if err := store.DB.Where("survey_id = ? AND version = ?", created.ID, updated.Version).First(&version2).Error; err != nil {
+		t.Fatalf("读取最新版本失败: %v", err)
 	}
 	if version2.CreatedBy != creator.ID {
-		t.Fatalf("第 2 版 created_by = %d，期望保持为问卷创建者 %d", version2.CreatedBy, creator.ID)
+		t.Fatalf("新版本 created_by = %d，期望保持为问卷创建者 %d", version2.CreatedBy, creator.ID)
 	}
 
 	// 旧版本仍按快照读取
-	w = do(t, handler, "GET", "/lab-v1/survey/"+id+"?version=1", nil, ipOne)
+	w = do(t, handler, "GET", "/lab-v1/survey/"+id+"?version="+fmt.Sprint(created.Version), nil, ipOne)
 	if w.Code != http.StatusOK {
 		t.Fatalf("读取旧版本返回 %d，body=%s", w.Code, w.Body.String())
 	}
 	var old detailJSON
 	decodeData(t, w, &old)
-	if old.Version != 1 || old.CurrentVersion != 2 || old.Title != "Seatide 白名单问卷" || len(old.Questions) != 3 {
+	if old.Version != created.Version || old.CurrentVersion != updated.Version || old.Title != "Seatide 白名单问卷" || len(old.Questions) != 3 {
 		t.Fatalf("旧版本快照不符合预期: %+v", old)
 	}
 
@@ -329,7 +336,7 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	}
 	var disabled detailJSON
 	decodeData(t, w, &disabled)
-	if disabled.Version != 2 || disabled.Enabled {
+	if disabled.Version != updated.Version || disabled.Enabled {
 		t.Fatalf("停用后版本/状态不符合预期: %+v", disabled)
 	}
 
@@ -340,7 +347,7 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	}
 	var reskinned detailJSON
 	decodeData(t, w, &reskinned)
-	if reskinned.Version != 2 || reskinned.Skin != "heroui" {
+	if reskinned.Version != updated.Version || reskinned.Skin != "heroui" {
 		t.Fatalf("切换皮肤后版本/皮肤不符合预期: %+v", reskinned)
 	}
 
@@ -354,7 +361,7 @@ func TestSurveyCRUDAndVersioning(t *testing.T) {
 	}
 	var unchanged detailJSON
 	decodeData(t, w, &unchanged)
-	if unchanged.Version != 2 || unchanged.Title != disabled.Title {
+	if unchanged.Version != updated.Version || unchanged.Title != disabled.Title {
 		t.Fatalf("无变化更新后版本/标题不符合预期: %+v", unchanged)
 	}
 
@@ -555,7 +562,7 @@ func TestSurveyTextQuestionConstraints(t *testing.T) {
 		},
 	}
 	for name, answers := range invalidCases {
-		w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne)
+		w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipOne)
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("%s 返回 %d，期望 400，body=%s", name, w.Code, w.Body.String())
 		}
@@ -566,7 +573,7 @@ func TestSurveyTextQuestionConstraints(t *testing.T) {
 		{"question_id": "q1", "text": "user@example.com"},
 		{"question_id": "q2", "text": "abcd"},
 	}
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": valid}, ipOne); w.Code != http.StatusOK {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": valid}, ipOne); w.Code != http.StatusOK {
 		t.Fatalf("正则优先的合法答案返回 %d，body=%s", w.Code, w.Body.String())
 	}
 }
@@ -591,7 +598,7 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	}
 	var fill fillJSON
 	decodeData(t, w, &fill)
-	if !fill.CanSubmit || fill.Remaining != 1 || fill.Used != 0 || fill.Version != 1 {
+	if !fill.CanSubmit || fill.Remaining != 1 || fill.Used != 0 || fill.Version != created.Version {
 		t.Fatalf("填写视图不符合预期: %+v", fill)
 	}
 	if fill.Skin != "glass" {
@@ -606,7 +613,7 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 		{"question_id": "q2", "option_ids": []string{"o1", "o3"}, "text": "红石电路"},
 	}
 
-	w = do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne)
+	w = do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipOne)
 	if w.Code != http.StatusOK {
 		t.Fatalf("游客提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
@@ -620,11 +627,11 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	}
 
 	// 同 IP 第二次提交被拒
-	if w = do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusConflict {
+	if w = do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipOne); w.Code != http.StatusConflict {
 		t.Fatalf("同 IP 第二次提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
 	// 换 IP 可以提交
-	if w = do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+	if w = do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("换 IP 提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
 
@@ -640,7 +647,7 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	if listed.Items[0].IP != "1.2.3.5" || listed.Items[1].IP != "1.2.3.4" {
 		t.Fatalf("提交列表按 id 倒序，实际 %q/%q", listed.Items[0].IP, listed.Items[1].IP)
 	}
-	if listed.Items[1].Version != 1 || listed.Items[1].UserID != nil || listed.Items[1].Answers[1].Text != "红石电路" {
+	if listed.Items[1].Version != created.Version || listed.Items[1].UserID != nil || listed.Items[1].Answers[1].Text != "红石电路" {
 		t.Fatalf("提交详情不符合预期: %+v", listed.Items[1])
 	}
 
@@ -683,7 +690,7 @@ func TestSurveyQuotaIdentity(t *testing.T) {
 		{"question_id": "q2", "option_ids": []string{"o4"}},
 	}
 
-	if w := do(t, member, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusOK {
+	if w := do(t, member, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipOne); w.Code != http.StatusOK {
 		t.Fatalf("登录用户提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
 
@@ -696,7 +703,7 @@ func TestSurveyQuotaIdentity(t *testing.T) {
 	}
 
 	// 同一 IP 下的匿名提交与登录提交共享配额，直接被拒。
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusConflict {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipOne); w.Code != http.StatusConflict {
 		t.Fatalf("同 IP 游客提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
 
@@ -712,7 +719,7 @@ func TestSurveyQuotaIdentity(t *testing.T) {
 	}
 
 	// 同一账号换 IP 也共享配额：登录用户的账号次数已用完。
-	if w := do(t, member, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
+	if w := do(t, member, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
 		t.Fatalf("同一账号换 IP 提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
 	w = do(t, member, "GET", path, nil, ipTwo)
@@ -725,10 +732,10 @@ func TestSurveyQuotaIdentity(t *testing.T) {
 	}
 
 	// 另一个账号在全新 IP 下不受影响，可以提交；该 IP 的游客随即被拒。
-	if w := do(t, member2, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+	if w := do(t, member2, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("另一账号提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
 		t.Fatalf("换 IP 后游客提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
 
@@ -756,22 +763,22 @@ func TestSurveyQuotaIdentity(t *testing.T) {
 	user3 := newUser(t, perm_util.RoleBasic)
 	member3 := newRouter(t, user3)
 
-	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusOK {
+	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": pool.Version, "answers": answers}, ipOne); w.Code != http.StatusOK {
 		t.Fatalf("双维度首次提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
-	if w := do(t, guest, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+	if w := do(t, guest, "POST", poolPath+"/submissions", map[string]any{"version": pool.Version, "answers": answers}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("双维度游客提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
 
 	// 账号 1 次、IP 1 次，互不重叠；两者都未到上限 2，仍可提交。
-	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": pool.Version, "answers": answers}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("双维度交叉提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
 	// 此时账号与 IP 都已用满 2 次。
-	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
+	if w := do(t, member3, "POST", poolPath+"/submissions", map[string]any{"version": pool.Version, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
 		t.Fatalf("双维度账号用满后提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
-	if w := do(t, guest, "POST", poolPath+"/submissions", map[string]any{"version": 1, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
+	if w := do(t, guest, "POST", poolPath+"/submissions", map[string]any{"version": pool.Version, "answers": answers}, ipTwo); w.Code != http.StatusConflict {
 		t.Fatalf("双维度 IP 用满后提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
 }
@@ -784,7 +791,7 @@ func TestSurveyNormalizesClientIP(t *testing.T) {
 		{"question_id": "q2", "option_ids": []string{"o2"}},
 	}
 
-	create := func(t *testing.T, title string) string {
+	create := func(t *testing.T, title string) (string, int64) {
 		t.Helper()
 		resetTables(t)
 		created := createSurvey(t, admin, map[string]any{
@@ -793,13 +800,13 @@ func TestSurveyNormalizesClientIP(t *testing.T) {
 			"max_submissions": 1,
 			"questions":       multipleChoiceQuestions(),
 		})
-		return "/lab-v1/survey/fill/" + created.PublicToken
+		return "/lab-v1/survey/fill/" + created.PublicToken, created.Version
 	}
 
 	t.Run("IPv4-mapped IPv6 与 IPv4 共享配额", func(t *testing.T) {
-		path := create(t, "IPv4 规范化问卷")
+		path, version := create(t, "IPv4 规范化问卷")
 
-		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, "[::ffff:1.2.3.4]:1111"); w.Code != http.StatusOK {
+		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": version, "answers": answers}, "[::ffff:1.2.3.4]:1111"); w.Code != http.StatusOK {
 			t.Fatalf("IPv4-mapped 提交返回 %d，body=%s", w.Code, w.Body.String())
 		}
 
@@ -811,7 +818,7 @@ func TestSurveyNormalizesClientIP(t *testing.T) {
 			t.Fatalf("提交 IP = %q，期望规范化后的 1.2.3.4", submission.IP)
 		}
 
-		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, "1.2.3.4:2222"); w.Code != http.StatusConflict {
+		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": version, "answers": answers}, "1.2.3.4:2222"); w.Code != http.StatusConflict {
 			t.Fatalf("同 IP 的 IPv4 提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 		}
 
@@ -827,9 +834,9 @@ func TestSurveyNormalizesClientIP(t *testing.T) {
 	})
 
 	t.Run("IPv6 不同写法共享配额", func(t *testing.T) {
-		path := create(t, "IPv6 规范化问卷")
+		path, version := create(t, "IPv6 规范化问卷")
 
-		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, "[2001:0db8:0000:0000:0000:0000:0000:0001]:1111"); w.Code != http.StatusOK {
+		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": version, "answers": answers}, "[2001:0db8:0000:0000:0000:0000:0000:0001]:1111"); w.Code != http.StatusOK {
 			t.Fatalf("扩展写法 IPv6 提交返回 %d，body=%s", w.Code, w.Body.String())
 		}
 
@@ -841,7 +848,7 @@ func TestSurveyNormalizesClientIP(t *testing.T) {
 			t.Fatalf("提交 IP = %q，期望规范化后的 2001:db8::1", submission.IP)
 		}
 
-		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, "[2001:db8::1]:2222"); w.Code != http.StatusConflict {
+		if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": version, "answers": answers}, "[2001:db8::1]:2222"); w.Code != http.StatusConflict {
 			t.Fatalf("同 IP 的压缩写法提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 		}
 
@@ -877,7 +884,7 @@ func TestSurveyAccessControl(t *testing.T) {
 	if w := do(t, guest, "GET", sitePath, nil, ipOne); w.Code != http.StatusUnauthorized {
 		t.Fatalf("游客获取站内问卷返回 %d，期望 401", w.Code)
 	}
-	if w := do(t, guest, "POST", sitePath+"/submissions", map[string]any{"version": 1, "answers": siteAnswers}, ipOne); w.Code != http.StatusUnauthorized {
+	if w := do(t, guest, "POST", sitePath+"/submissions", map[string]any{"version": site.Version, "answers": siteAnswers}, ipOne); w.Code != http.StatusUnauthorized {
 		t.Fatalf("游客提交站内问卷返回 %d，期望 401", w.Code)
 	}
 	if w := do(t, member, "GET", sitePath, nil, ipOne); w.Code != http.StatusOK {
@@ -896,7 +903,7 @@ func TestSurveyAccessControl(t *testing.T) {
 	if w := do(t, guest, "GET", publicPath, nil, ipOne); w.Code != http.StatusForbidden {
 		t.Fatalf("停用问卷获取返回 %d，期望 403", w.Code)
 	}
-	if w := do(t, guest, "POST", publicPath+"/submissions", map[string]any{"version": 1, "answers": siteAnswers}, ipOne); w.Code != http.StatusForbidden {
+	if w := do(t, guest, "POST", publicPath+"/submissions", map[string]any{"version": public.Version, "answers": siteAnswers}, ipOne); w.Code != http.StatusForbidden {
 		t.Fatalf("停用问卷提交返回 %d，期望 403", w.Code)
 	}
 
@@ -988,14 +995,14 @@ func TestSurveyAnswerValidation(t *testing.T) {
 	}
 
 	for name, answers := range cases {
-		w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne)
+		w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipOne)
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("%s 返回 %d，期望 400，body=%s", name, w.Code, w.Body.String())
 		}
 	}
 
 	// 合法答案通过
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": valid}, ipOne); w.Code != http.StatusOK {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": valid}, ipOne); w.Code != http.StatusOK {
 		t.Fatalf("合法答案返回 %d，body=%s", w.Code, w.Body.String())
 	}
 
@@ -1006,12 +1013,18 @@ func TestSurveyAnswerValidation(t *testing.T) {
 	}
 	var loaded fillJSON
 	decodeData(t, w, &loaded)
-	if loaded.Version != 1 {
-		t.Fatalf("更新前填写版本 = %d，期望 1", loaded.Version)
+	if loaded.Version != created.Version {
+		t.Fatalf("更新前填写版本 = %d，期望 %d", loaded.Version, created.Version)
 	}
 
-	if w := do(t, admin, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{"title": "答案校验问卷 v2"}, ipOne); w.Code != http.StatusOK {
+	w = do(t, admin, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{"title": "答案校验问卷 v2"}, ipOne)
+	if w.Code != http.StatusOK {
 		t.Fatalf("更新问卷返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var updated detailJSON
+	decodeData(t, w, &updated)
+	if updated.Version <= created.Version {
+		t.Fatalf("更新后版本 = %d，期望大于 %d", updated.Version, created.Version)
 	}
 	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": loaded.Version, "answers": valid}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("按已加载版本提交返回 %d，body=%s", w.Code, w.Body.String())
@@ -1021,13 +1034,13 @@ func TestSurveyAnswerValidation(t *testing.T) {
 		t.Fatalf("读取旧版本提交失败: %v", err)
 	}
 	var oldVersion labmodels.SurveyVersion
-	if err := store.DB.Where("survey_id = ? AND version = ?", created.ID, 1).First(&oldVersion).Error; err != nil {
-		t.Fatalf("读取第 1 版失败: %v", err)
+	if err := store.DB.Where("survey_id = ? AND version = ?", created.ID, created.Version).First(&oldVersion).Error; err != nil {
+		t.Fatalf("读取首版失败: %v", err)
 	}
 	if oldSubmission.VersionID != oldVersion.ID {
 		t.Fatalf("旧页面提交 version_id = %d，期望 %d", oldSubmission.VersionID, oldVersion.ID)
 	}
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 2, "answers": valid}, ipTwo); w.Code != http.StatusOK {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": updated.Version, "answers": valid}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("新版本提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
 }
@@ -1085,7 +1098,7 @@ func TestSurveyOptionalQuestionBlank(t *testing.T) {
 		{"question_id": "q1", "option_ids": []string{"o1"}},
 		{"question_id": "q2", "option_ids": []string{}, "text": "   "},
 	}
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusOK {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipOne); w.Code != http.StatusOK {
 		t.Fatalf("选填空答案返回 %d，期望 200，body=%s", w.Code, w.Body.String())
 	}
 
@@ -1119,19 +1132,22 @@ func TestSurveyQuotaAcrossVersions(t *testing.T) {
 		{"question_id": "q2", "option_ids": []string{"o1"}},
 	}
 
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 1, "answers": answers}, ipOne); w.Code != http.StatusOK {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": created.Version, "answers": answers}, ipOne); w.Code != http.StatusOK {
 		t.Fatalf("首次提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
 
-	if w := do(t, admin, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{"title": "跨版本配额 v2"}, ipOne); w.Code != http.StatusOK {
+	w := do(t, admin, "PATCH", "/lab-v1/survey/"+fmt.Sprint(created.ID), map[string]any{"title": "跨版本配额 v2"}, ipOne)
+	if w.Code != http.StatusOK {
 		t.Fatalf("更新问卷返回 %d，body=%s", w.Code, w.Body.String())
 	}
+	var updated detailJSON
+	decodeData(t, w, &updated)
 
 	// 配额按身份统计，不随版本重置。
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 2, "answers": answers}, ipOne); w.Code != http.StatusConflict {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": updated.Version, "answers": answers}, ipOne); w.Code != http.StatusConflict {
 		t.Fatalf("跨版本第二次提交返回 %d，期望 409，body=%s", w.Code, w.Body.String())
 	}
-	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": 2, "answers": answers}, ipTwo); w.Code != http.StatusOK {
+	if w := do(t, guest, "POST", path+"/submissions", map[string]any{"version": updated.Version, "answers": answers}, ipTwo); w.Code != http.StatusOK {
 		t.Fatalf("换 IP 提交返回 %d，body=%s", w.Code, w.Body.String())
 	}
 }

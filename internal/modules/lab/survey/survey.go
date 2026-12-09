@@ -21,7 +21,7 @@ const (
 	maxSubmissionPageLimit = 20
 )
 
-// CreateInput 是创建问卷的输入。标题、简介与题目构成第 1 版。
+// CreateInput 是创建问卷的输入。标题、简介与题目构成首个版本快照。
 type CreateInput struct {
 	Title          string
 	Description    string
@@ -50,8 +50,9 @@ type Detail struct {
 	ID             uint                       `json:"id"`
 	Title          string                     `json:"title"`
 	Description    string                     `json:"description"`
-	CurrentVersion int                        `json:"current_version"`
-	Version        int                        `json:"version"`
+	CurrentVersion int64                      `json:"current_version"`
+	Version        int64                      `json:"version"`
+	Versions       []int64                    `json:"versions"`
 	Visibility     labmodels.SurveyVisibility `json:"visibility"`
 	MaxSubmissions int                        `json:"max_submissions"`
 	Enabled        bool                       `json:"enabled"`
@@ -67,7 +68,7 @@ type Listed struct {
 	ID              uint                       `json:"id"`
 	Title           string                     `json:"title"`
 	Description     string                     `json:"description"`
-	Version         int                        `json:"version"`
+	Version         int64                      `json:"version"`
 	Visibility      labmodels.SurveyVisibility `json:"visibility"`
 	MaxSubmissions  int                        `json:"max_submissions"`
 	Enabled         bool                       `json:"enabled"`
@@ -84,6 +85,27 @@ type ListQuery struct {
 	Enabled *bool
 	Limit   int
 	Offset  int
+}
+
+// versionTimestamp 返回版本发布时间戳（Unix 毫秒），并保证同一问卷的版本号严格递增。
+func versionTimestamp(publishedAt time.Time, previous int64) int64 {
+	timestamp := publishedAt.UnixMilli()
+	if timestamp <= previous {
+		return previous + 1
+	}
+	return timestamp
+}
+
+// listVersionTimestamps 返回问卷的全部版本发布时间戳，最新的在前。
+func listVersionTimestamps(tx *gorm.DB, surveyID uint) ([]int64, error) {
+	versions := make([]int64, 0)
+	if err := tx.Model(&labmodels.SurveyVersion{}).
+		Where("survey_id = ?", surveyID).
+		Order("version DESC").
+		Pluck("version", &versions).Error; err != nil {
+		return nil, err
+	}
+	return versions, nil
 }
 
 // newPublicToken 生成 32 位十六进制填写 token。碰撞概率可忽略，
@@ -161,7 +183,7 @@ func normalizeSubmissionLimit(limit int) int {
 	return limit
 }
 
-// Create 创建问卷并写入第 1 版快照。
+// Create 创建问卷并写入首个版本快照。
 func Create(in CreateInput) (Detail, error) {
 	title, err := normalizeTitle(in.Title)
 	if err != nil {
@@ -201,10 +223,12 @@ func Create(in CreateInput) (Detail, error) {
 
 	var detail Detail
 	err = store.DB.Transaction(func(tx *gorm.DB) error {
+		publishedAt := time.Now()
+		publishedVersion := publishedAt.UnixMilli()
 		s := labmodels.Survey{
 			Title:          title,
 			Description:    description,
-			Version:        1,
+			Version:        publishedVersion,
 			Visibility:     visibility,
 			MaxSubmissions: maxSubmissions,
 			Enabled:        enabled,
@@ -218,11 +242,11 @@ func Create(in CreateInput) (Detail, error) {
 
 		version := labmodels.SurveyVersion{
 			SurveyID:    s.ID,
-			Version:     1,
+			Version:     publishedVersion,
 			Title:       title,
 			Description: description,
 			CreatedBy:   in.CreatedBy,
-			CreatedAt:   time.Now(),
+			CreatedAt:   publishedAt,
 		}
 		if err := version.SetQuestions(questions); err != nil {
 			return err
@@ -235,8 +259,9 @@ func Create(in CreateInput) (Detail, error) {
 			ID:             s.ID,
 			Title:          title,
 			Description:    description,
-			CurrentVersion: 1,
-			Version:        1,
+			CurrentVersion: publishedVersion,
+			Version:        publishedVersion,
+			Versions:       []int64{publishedVersion},
 			Visibility:     visibility,
 			MaxSubmissions: maxSubmissions,
 			Enabled:        s.Enabled,
@@ -294,15 +319,16 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 		}
 
 		if in.Title != nil || in.Description != nil || in.Questions != nil {
+			publishedAt := time.Now()
 			next := labmodels.SurveyVersion{
 				SurveyID:    s.ID,
-				Version:     s.Version + 1,
+				Version:     versionTimestamp(publishedAt, s.Version),
 				Title:       current.Title,
 				Description: current.Description,
 				// 未提供题目时复用当前版本的原始 JSON，避免丢失字段。
 				Questions: current.Questions,
 				CreatedBy: s.CreatedBy,
-				CreatedAt: time.Now(),
+				CreatedAt: publishedAt,
 			}
 			if in.Title != nil {
 				normalized, err := normalizeTitle(*in.Title)
@@ -357,7 +383,11 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 			return err
 		}
 
-		built, err := buildDetail(&s, &current)
+		versions, err := listVersionTimestamps(tx, s.ID)
+		if err != nil {
+			return err
+		}
+		built, err := buildDetail(&s, &current, versions)
 		if err != nil {
 			return err
 		}
@@ -372,7 +402,7 @@ func Update(id uint, in UpdateInput) (Detail, error) {
 }
 
 // buildDetail 用 survey 的当前设置与给定版本快照拼出详情。
-func buildDetail(s *labmodels.Survey, version *labmodels.SurveyVersion) (Detail, error) {
+func buildDetail(s *labmodels.Survey, version *labmodels.SurveyVersion, versions []int64) (Detail, error) {
 	questions, err := version.ParseQuestions()
 	if err != nil {
 		return Detail{}, err
@@ -384,6 +414,7 @@ func buildDetail(s *labmodels.Survey, version *labmodels.SurveyVersion) (Detail,
 		Description:    version.Description,
 		CurrentVersion: s.Version,
 		Version:        version.Version,
+		Versions:       versions,
 		Visibility:     s.Visibility,
 		MaxSubmissions: s.MaxSubmissions,
 		Enabled:        s.Enabled,
@@ -396,7 +427,7 @@ func buildDetail(s *labmodels.Survey, version *labmodels.SurveyVersion) (Detail,
 }
 
 // Get 读取问卷详情。version 为 0 时返回当前版本快照。
-func Get(id uint, version int) (Detail, error) {
+func Get(id uint, version int64) (Detail, error) {
 	if version < 0 {
 		return Detail{}, h.HttpError(http.StatusBadRequest, "版本号无效")
 	}
@@ -416,7 +447,11 @@ func Get(id uint, version int) (Detail, error) {
 		return Detail{}, err
 	}
 
-	return buildDetail(&s, &snapshot)
+	versions, err := listVersionTimestamps(store.DB, s.ID)
+	if err != nil {
+		return Detail{}, err
+	}
+	return buildDetail(&s, &snapshot, versions)
 }
 
 // List 返回问卷分页列表与总数，并批量统计每份问卷的提交数。
@@ -521,7 +556,11 @@ func RotateToken(id uint) (Detail, error) {
 			return err
 		}
 
-		built, err := buildDetail(&s, &current)
+		versions, err := listVersionTimestamps(tx, s.ID)
+		if err != nil {
+			return err
+		}
+		built, err := buildDetail(&s, &current, versions)
 		if err != nil {
 			return err
 		}
