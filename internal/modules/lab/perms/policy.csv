@@ -27,9 +27,8 @@ p, basic, /lab-v1/task/:id/output, GET
 p, operator, /lab-v1/task/:id/interrupt, POST
 p, basic, /lab-v1/task/trigger, POST
 p, basic, /lab-v1/state/snapshot/server-status, GET
-p, basic, /lab-v1/state/watch/server-status, GET
+p, basic, /lab-v1/state/watch, GET
 p, basic, /lab-v1/state/snapshot/instance-status, GET
-p, basic, /lab-v1/state/watch/instance-status, GET
 p, basic, /lab-v1/monitor/auto-archive-idle/remaining-secs, GET
 p, basic, /lab-v1/monitor/auto-archive-idle, GET
 p, operator, /lab-v1/monitor/auto-archive-idle, POST
@@ -59,7 +58,6 @@ p, operator, /lab-v1/instance/active, DELETE
 p, operator, /lab-v1/instance/start, POST
 p, basic, /lab-v1/state/snapshot/spot-interruption, GET
 p, operator, /lab-v1/instance/spot-interruption, DELETE
-p, basic, /lab-v1/state/watch/spot-interruption, GET
 p, operator, /lab-v1/whitelist, GET
 p, operator, /lab-v1/whitelist, POST
 p, operator, /lab-v1/whitelist/:uuid/enable, POST

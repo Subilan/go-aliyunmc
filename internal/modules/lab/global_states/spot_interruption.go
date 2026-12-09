@@ -17,7 +17,7 @@ type SpotInterruptionState struct {
 }
 
 // spotInterruptionStore 基于 HubbedStore 承载回收保护状态，既支持原子读写，
-// 也支持 SSE 订阅广播（由 state_routes 的 /state/watch/spot-interruption 使用）。
+// 也支持 SSE 订阅广播（由 state_routes 的 /state/watch 使用）。
 var spotInterruptionStore = states.NewHubbedStore[SpotInterruptionState]()
 
 // 初始化时发布一次空状态，确保 SSE 订阅方连接后能立即获得有效快照（UpdatedAt 非零）。

@@ -28,4 +28,4 @@ description: 回收通知的检测方式、保护性停机流程与保护状态�
 - 实例恢复 `Running` 后保护状态自动解除
 - 自动解除失败时，管理员可以调用 `DELETE /instance/spot-interruption` 手动解除
 
-状态通过 `/state/snapshot/spot-interruption` 与 `/state/watch/spot-interruption` 对外提供。
+状态通过 `/state/snapshot/spot-interruption` 与统一状态流 `/state/watch` 对外提供。
