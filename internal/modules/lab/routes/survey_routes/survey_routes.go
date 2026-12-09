@@ -27,6 +27,7 @@ func Bind(router *gin.RouterGroup) {
 		admin.DELETE("/survey/:id", h.G(HandleDelete))
 		admin.POST("/survey/:id/rotate-token", h.G(HandleRotateToken))
 		admin.GET("/survey/:id/submissions", h.Q(HandleSubmissions))
+		admin.DELETE("/survey/:id/submissions/:submission_id", h.G(HandleDeleteSubmission))
 	}
 
 	fill := router.Group("")
@@ -200,6 +201,22 @@ func HandleSubmissions(q submissionsQuery, c *gin.Context) (any, error) {
 		return nil, err
 	}
 	return submissionListResult{Items: items, Total: total}, nil
+}
+
+// HandleDeleteSubmission 软删除某份问卷下的一条提交。
+func HandleDeleteSubmission(c *gin.Context) (any, error) {
+	surveyID, err := paramID(c)
+	if err != nil {
+		return nil, err
+	}
+	submissionID, ok := context_util.ParamUint(c, "submission_id")
+	if !ok {
+		return nil, h.HttpError(http.StatusNotFound, "无效的提交 id")
+	}
+	if err := survey.DeleteSubmission(surveyID, submissionID); err != nil {
+		return nil, err
+	}
+	return nil, nil
 }
 
 // HandleFill 按 token 返回当前版本题目与剩余提交次数。

@@ -14,7 +14,7 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 |---|---|
 | `surveys` | 问卷当前状态：标题、简介、当前版本发布时间戳、可见性、`max_submissions`、启用状态、填写页皮肤、公开 token |
 | `survey_versions` | 每次实质内容变更产生的永久快照，题目以 JSON 存在 `questions` 列 |
-| `survey_submissions` | 一次提交指向一个版本快照；登录用户额外记 `user_id`，IP 与登录账号共同参与计次 |
+| `survey_submissions` | 一次提交指向一个版本快照；登录用户额外记 `user_id`，IP 与登录账号共同参与计次，`deleted_at` 标记软删除 |
 
 `surveys.title/description/version` 是当前版本的缓存，读取详情与填写页时都以
 `survey_versions` 的快照为准。`version` 是版本发布时的 Unix 毫秒时间戳，同时用于定位快照和
@@ -31,6 +31,9 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 同一 IP 无论匿名还是登录，最多提交 `max_submissions` 次；同一账号无论换多少个 IP，
 也最多提交 `max_submissions` 次。登录提交同时占用两个配额，任一维度耗尽都会被拒。
 计数覆盖该问卷的所有版本，升版不会重置。
+
+管理员软删除一条提交后，该记录不再出现在提交列表与提交总数中，同时立即从对应 IP 与账号的
+已用次数中移除；原始答案仍保留在 `survey_submissions`，`deleted_at` 不为空。
 
 问卷 `enabled = false` 时，填写页与提交都返回 403，管理接口不受影响。
 
@@ -55,6 +58,7 @@ description: 问卷与版本快照的数据模型、可见性与计次规则、�
 - 提交必须携带 `version`，服务端按该版本快照校验答案并写入对应的 `version_id`；不存在的版本返回 404。
 - 配额耗尽同样返回 409「已达到最大提交次数」，客户端需按 `details` 文案区分，或直接提示用户。
 - 提交按 IP 与登录账号计数在事务内完成，并通过锁定 `surveys` 行串行化，不会超配额写入。
+- 管理员可按问卷与提交 ID 软删除提交，删除后的记录不参与 quota 计数，也不会再出现在提交列表。
 - 版本历史永久保留，`GET /lab-v1/survey/:id?version=<timestamp>` 可读取任意历史版本；详情响应中的
   `versions` 按发布时间倒序列出全部版本，提交记录也保留版本时间戳。
 
@@ -87,6 +91,7 @@ POST /lab-v1/survey/:id/rotate-token
 | `PATCH /lab-v1/survey/:id` | 更新；字段全部可选，内容变化产生新版本 |
 | `DELETE /lab-v1/survey/:id` | 软删除，版本与提交保留 |
 | `GET /lab-v1/survey/:id/submissions` | 提交分页列表，支持版本发布时间戳 `version`、`limit`、`offset` |
+| `DELETE /lab-v1/survey/:id/submissions/:submission_id` | 软删除一条提交，并从提交列表、统计与 quota 计数中排除 |
 | `POST /lab-v1/survey/:id/rotate-token` | 轮换公开填写 token |
 
 所有管理接口都要求 `operator`，策略见 `internal/modules/lab/perms/policy.csv`。

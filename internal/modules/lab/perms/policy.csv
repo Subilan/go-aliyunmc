@@ -70,3 +70,4 @@ p, operator, /lab-v1/survey/:id, PATCH
 p, operator, /lab-v1/survey/:id, DELETE
 p, operator, /lab-v1/survey/:id/rotate-token, POST
 p, operator, /lab-v1/survey/:id/submissions, GET
+p, operator, /lab-v1/survey/:id/submissions/:submission_id, DELETE

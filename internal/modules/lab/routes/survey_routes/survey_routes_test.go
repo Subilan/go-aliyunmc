@@ -784,6 +784,108 @@ func TestSurveyPublicFillAndIPIdentity(t *testing.T) {
 	}
 }
 
+func TestDeleteSurveySubmissionReleasesQuota(t *testing.T) {
+	resetTables(t)
+	admin := newRouter(t, newUser(t, perm_util.RoleOperator))
+	member := newRouter(t, newUser(t, perm_util.RoleBasic))
+	guest := newRouter(t, nil)
+
+	created := createSurvey(t, admin, map[string]any{
+		"title":           "可删除提交的问卷",
+		"visibility":      "public",
+		"max_submissions": 1,
+		"questions":       multipleChoiceQuestions(),
+	})
+	other := createSurvey(t, admin, map[string]any{
+		"title":           "另一份问卷",
+		"visibility":      "public",
+		"max_submissions": 1,
+		"questions":       multipleChoiceQuestions(),
+	})
+	fillPath := "/lab-v1/survey/fill/" + created.PublicToken
+	answers := []map[string]any{
+		{"question_id": "q1", "option_ids": []string{"o1"}},
+		{"question_id": "q2", "option_ids": []string{"o2"}},
+	}
+
+	if w := do(t, member, "POST", fillPath+"/submissions", map[string]any{
+		"version": created.Version,
+		"answers": answers,
+	}, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("登录用户提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	w := do(t, admin, "GET", "/lab-v1/survey/"+fmt.Sprint(created.ID)+"/submissions", nil, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("提交列表返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var listed submissionsJSON
+	decodeData(t, w, &listed)
+	if listed.Total != 1 || len(listed.Items) != 1 {
+		t.Fatalf("删除前提交列表不符合预期: %+v", listed)
+	}
+	submissionID := listed.Items[0].ID
+	deletePath := "/lab-v1/survey/" + fmt.Sprint(created.ID) + "/submissions/" + fmt.Sprint(submissionID)
+
+	// 普通用户不能删除提交，填写者也不能通过问卷 ID 越权删除其他问卷的数据。
+	if w := do(t, member, "DELETE", deletePath, nil, ipOne); w.Code != http.StatusForbidden {
+		t.Fatalf("普通用户删除提交返回 %d，期望 403，body=%s", w.Code, w.Body.String())
+	}
+	if w := do(t, admin, "DELETE", "/lab-v1/survey/"+fmt.Sprint(other.ID)+"/submissions/"+fmt.Sprint(submissionID), nil, ipOne); w.Code != http.StatusNotFound {
+		t.Fatalf("跨问卷删除提交返回 %d，期望 404，body=%s", w.Code, w.Body.String())
+	}
+
+	if w := do(t, admin, "DELETE", deletePath, nil, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("管理员删除提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	var deleted labmodels.SurveySubmission
+	if err := store.DB.Unscoped().First(&deleted, submissionID).Error; err != nil {
+		t.Fatalf("读取软删除提交失败: %v", err)
+	}
+	if !deleted.DeletedAt.Valid {
+		t.Fatal("提交应保留记录并标记 deleted_at")
+	}
+
+	w = do(t, admin, "GET", "/lab-v1/survey/"+fmt.Sprint(created.ID)+"/submissions", nil, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("删除后提交列表返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	listed = submissionsJSON{}
+	decodeData(t, w, &listed)
+	if listed.Total != 0 || len(listed.Items) != 0 {
+		t.Fatalf("软删除提交不应出现在列表: %+v", listed)
+	}
+
+	// 账号换 IP 后也立即恢复额度，证明 deleted_at 从账号 quota 中排除了这次提交。
+	w = do(t, member, "GET", fillPath, nil, ipTwo)
+	if w.Code != http.StatusOK {
+		t.Fatalf("删除后读取登录用户填写视图返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	var fill fillJSON
+	decodeData(t, w, &fill)
+	if fill.Used != 0 || fill.Remaining != 1 || !fill.CanSubmit {
+		t.Fatalf("删除后账号 quota 未释放: %+v", fill)
+	}
+
+	// 原 IP 的匿名 quota 也已释放，可以再次提交。
+	w = do(t, guest, "GET", fillPath, nil, ipOne)
+	if w.Code != http.StatusOK {
+		t.Fatalf("删除后读取游客填写视图返回 %d，body=%s", w.Code, w.Body.String())
+	}
+	fill = fillJSON{}
+	decodeData(t, w, &fill)
+	if fill.Used != 0 || fill.Remaining != 1 || !fill.CanSubmit {
+		t.Fatalf("删除后 IP quota 未释放: %+v", fill)
+	}
+	if w := do(t, guest, "POST", fillPath+"/submissions", map[string]any{
+		"version": created.Version,
+		"answers": answers,
+	}, ipOne); w.Code != http.StatusOK {
+		t.Fatalf("删除后原 IP 重新提交返回 %d，body=%s", w.Code, w.Body.String())
+	}
+}
+
 func TestSurveyQuotaIdentity(t *testing.T) {
 	resetTables(t)
 	admin := newRouter(t, newUser(t, perm_util.RoleOperator))

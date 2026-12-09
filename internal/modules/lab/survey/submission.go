@@ -344,3 +344,18 @@ func ListSubmissions(q SubmissionsQuery) ([]SubmissionView, int64, error) {
 
 	return items, total, nil
 }
+
+// DeleteSubmission 软删除一条提交。删除后的记录不再出现在提交列表或统计中，
+// 也会从对应 IP 与账号的 quota 计数中排除；原始答案仍保留在数据库中。
+func DeleteSubmission(surveyID, submissionID uint) error {
+	result := store.DB.
+		Where("id = ? AND survey_id = ?", submissionID, surveyID).
+		Delete(&labmodels.SurveySubmission{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}

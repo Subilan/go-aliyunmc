@@ -42,13 +42,14 @@ type SurveyVersion struct {
 // SurveySubmission 是一次提交。配额按 IP 与登录账号统计：同一 IP 的登录与匿名
 // 提交共享配额，同一账号在不同 IP 下也共享配额；UserID 同时参与计次。
 type SurveySubmission struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	SurveyID  uint      `gorm:"not null;index:idx_survey_submissions_survey_user,priority:1;index:idx_survey_submissions_survey_ip,priority:1" json:"survey_id"`
-	VersionID uint      `gorm:"not null;index:idx_survey_submissions_version_id" json:"version_id"`
-	UserID    *uint     `gorm:"index:idx_survey_submissions_survey_user,priority:2" json:"user_id"`
-	IP        string    `gorm:"size:45;not null;default:'';index:idx_survey_submissions_survey_ip,priority:2" json:"ip"`
-	Answers   string    `gorm:"type:longtext;not null" json:"-"`
-	CreatedAt time.Time `gorm:"not null" json:"created_at"`
+	ID        uint           `gorm:"primaryKey" json:"id"`
+	SurveyID  uint           `gorm:"not null;index:idx_survey_submissions_survey_user,priority:1;index:idx_survey_submissions_survey_ip,priority:1" json:"survey_id"`
+	VersionID uint           `gorm:"not null;index:idx_survey_submissions_version_id" json:"version_id"`
+	UserID    *uint          `gorm:"index:idx_survey_submissions_survey_user,priority:2" json:"user_id"`
+	IP        string         `gorm:"size:45;not null;default:'';index:idx_survey_submissions_survey_ip,priority:2" json:"ip"`
+	Answers   string         `gorm:"type:longtext;not null" json:"-"`
+	CreatedAt time.Time      `gorm:"not null" json:"created_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 // SurveyVisibility 决定谁能填写问卷。
